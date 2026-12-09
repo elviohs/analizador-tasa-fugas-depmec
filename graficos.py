@@ -187,3 +187,83 @@ def dibujar_comparacion(fig, resultados: Sequence[nf.Resultado], etiquetas: Sequ
         ax.legend(loc="lower left", fontsize=8, frameon=False)
     ax.set_title(et("g_comp", lang), loc="left", fontsize=10, color=TINTA)
     fig.subplots_adjust(left=0.11, right=0.98, top=0.92, bottom=0.11)
+
+
+COLOR_CLASE = {"FUGA DOMINANTE": "#d03b3b", "DESGASIFICACIÓN DOMINANTE": AZUL, "MIXTO / NO CONCLUYENTE": AMARILLO,
+               "SIN SUBIDA SIGNIFICATIVA": AQUA, "PRESIÓN DESCENDENTE": VIOLETA, "INDETERMINADO": GRIS}
+
+
+def dibujar_historico(fig, hist: dict, seleccion: Sequence = (), lang: str = "es", max_curvas: int = 8):
+    """Histórico de un criostato. Arriba: cota superior de la fuga (y L estimada)
+    frente a la fecha de cada ensayo, coloreada por diagnóstico. Abajo: dP/dt de los
+    ensayos seleccionados (o de los últimos) frente al tiempo desde el cierre, que es
+    la comparación entre campañas: misma dP/dt -> fuga; más baja -> desgasificación."""
+    from datetime import datetime as _dt
+    fig.clear()
+    ens = [e for e in hist.get("ensayos", []) if e.get("cierre")]
+    if not ens:
+        fig.text(0.5, 0.5, et("g_sin_hist", lang), ha="center", va="center", color=TINTA2, fontsize=11)
+        return
+    gs = fig.add_gridspec(2, 1, height_ratios=[1, 1.25], hspace=0.42)
+    ax1, ax2 = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
+    sel = {tuple(k) for k in seleccion}
+
+    def k(e):
+        return e.get("sha256", ""), e.get("cierre", "")
+    fechas = [mdates.date2num(_dt.strptime(e["cierre"][:19], "%Y-%m-%d %H:%M:%S")) for e in ens]
+    cotas = [e.get("cota_L") for e in ens]
+    xs = [x for x, c in zip(fechas, cotas) if c]
+    ys = [c for c in cotas if c]
+    if len(xs) > 1:
+        ax1.plot(xs, ys, color=GRIS, lw=0.9, zorder=1)
+    vistos = set()
+    for x, e in zip(fechas, ens):
+        c = e.get("cota_L")
+        if not c:
+            continue
+        clase = e.get("clasificacion", "INDETERMINADO")
+        if clase not in vistos:   # leyenda con el marcador normal, aunque el primero esté seleccionado
+            ax1.plot([], [], "o", ms=6.5, color=COLOR_CLASE.get(clase, GRIS), mec="white", label=tr(clase, lang))
+            vistos.add(clase)
+        marcado = k(e) in sel
+        ax1.plot([x], [c], "o", ms=9.5 if marcado else 6.5, color=COLOR_CLASE.get(clase, GRIS),
+                 mec=TINTA if marcado else "white", mew=1.6 if marcado else 0.8, zorder=3)
+        le = e.get("L_estimada")
+        if le and le[0] and le[0] > 0:
+            ax1.errorbar([x], [le[0]], yerr=[[min(2 * (le[1] or 0), 0.999 * le[0])], [2 * (le[1] or 0)]], fmt="D",
+                         ms=4, color=TINTA2, elinewidth=0.8, capsize=2, zorder=2,
+                         label=None if "lest" in vistos else et("g_l_est", lang))
+            vistos.add("lest")
+    ax1.set_yscale("log")
+    ax1.set_ylabel(et("g_cota_eje", lang))
+    ax1.set_title(et("g_hist_titulo", lang, c=hist.get("criostato", "")), loc="left", fontsize=10, color=TINTA)
+    loc = mdates.AutoDateLocator()
+    ax1.xaxis.set_major_locator(loc)
+    ax1.xaxis.set_major_formatter(mdates.ConciseDateFormatter(loc))
+    if len(set(fechas)) == 1:
+        ax1.set_xlim(fechas[0] - 15, fechas[0] + 15)
+    estilo(ax1)
+    ax1.legend(loc="best", fontsize=7.5, frameon=False)
+
+    # todas las campañas (las últimas max_curvas, más las seleccionadas); las seleccionadas resaltadas
+    elegidas = [e for e in ens if k(e) in sel]
+    curvas = [e for e in ens if e in ens[-max_curvas:] or e in elegidas]
+    for i, e in enumerate(curvas):
+        p = e.get("pend") or {}
+        pares = [(t, s) for t, s in zip(p.get("t_h", []), p.get("s", [])) if t and s and s > 0]
+        if not pares:
+            continue
+        t, s = zip(*pares)
+        resaltada = not sel or k(e) in sel
+        ax2.plot(t, s, "o-", ms=3.5 if resaltada else 2.5, lw=2.0 if (sel and resaltada) else 1.3,
+                 alpha=1.0 if resaltada else 0.35, color=SERIES[i % len(SERIES)], zorder=3 if resaltada else 2,
+                 label=f"{e['cierre'][:16]} · {tr(e.get('clasificacion', ''), lang)}")
+    ax2.set_xscale("log")
+    ax2.set_yscale("log")
+    ax2.set_xlabel(et("g_horas", lang))
+    ax2.set_ylabel("dP/dt (mbar/s)")
+    ax2.set_title(et("g_hist_dpdt", lang), loc="left", fontsize=10, color=TINTA)
+    estilo(ax2)
+    if ax2.lines:
+        ax2.legend(loc="best", fontsize=7.5, frameon=False)
+    fig.subplots_adjust(left=0.11, right=0.98, top=0.94, bottom=0.09)

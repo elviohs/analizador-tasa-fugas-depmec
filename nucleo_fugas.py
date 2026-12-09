@@ -54,7 +54,7 @@ from scipy.optimize import least_squares
 
 from textos import Msg
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 
 # Factores de conversión a mbar
 UNIDADES = {"mbar": 1.0, "hPa": 1.0, "Pa": 0.01, "Torr": 1.333224, "bar": 1000.0}

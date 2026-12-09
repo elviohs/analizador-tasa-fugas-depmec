@@ -1,5 +1,16 @@
 # Historial de cambios
 
+## v3.4.0 (diciembre 2026)
+
+- **Sesiones.** Menú **Archivo** › Guardar sesión (Ctrl+S) y Abrir sesión (Ctrl+O), en un fichero `.fugas` (JSON).
+  - Guarda cada ensayo con su fichero y SHA-256, la ventana (como fechas), los sensores, las temperaturas y el criterio.
+  - Al abrirla se vuelven a analizar los ensayos. Avisa si un fichero ha cambiado o no está, y encuentra los datos si se movió la carpeta entera.
+  - Al salir, pregunta si hay cambios sin guardar.
+- **Histórico por criostato.**
+  - Nuevo campo **Criostato** y botón **Añadir al histórico**: guarda el resumen y la curva dP/dt de cada ensayo en `<criostato>.historico.json`, en una carpeta configurable que puede estar en la red. Volver a añadir un ensayo lo actualiza.
+  - Nueva pestaña **Histórico**: cota de cada campaña frente a la fecha, dP/dt de todas las campañas superpuestas con las seleccionadas resaltadas, tabla, exportación a CSV y quitar entradas.
+- **Lote:** `--criostato` (o `criostato` en el `.ini`) añade los ensayos analizados al histórico.
+
 ## v3.3.0 (diciembre 2026)
 
 - **Modo por lotes sin interfaz.** `--lote <carpeta>`, o arrastrar la carpeta sobre el `.exe` o sobre `analizar_lote.bat`. Analiza todos los ensayos de todos los registros y genera un informe PDF, un CSV con un ensayo por fila y un registro de lo analizado y lo omitido. El criterio se da por argumentos o con `analizador_lote.ini`, y los ficheros de temperaturas se asocian solos. El informe advierte de que las ventanas no se han revisado.

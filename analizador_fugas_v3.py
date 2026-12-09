@@ -11,6 +11,7 @@ Uso:  python analizador_fugas_v3.py  [fichero1.txt fichero2.txt ...]
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import queue
@@ -34,7 +35,9 @@ from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.widgets import SpanSelector  # noqa: E402
 
 import graficos as gr  # noqa: E402
+import historico  # noqa: E402
 import nucleo_fugas as nf  # noqa: E402
+import sesion  # noqa: E402
 from textos import IDIOMAS  # noqa: E402
 # El informe PDF (fpdf2) se importa solo al generarlo: si falta el paquete,
 # el programa abre igual y avisa al pulsar «Generar informe».
@@ -69,6 +72,15 @@ QUÉ CALCULA
 • Veredicto APTO / NO APTO / NO CONCLUYENTE si da volumen y caudal admisible,
   siempre del lado conservador.
 
+SESIONES E HISTÓRICO
+• Archivo › Guardar sesión (Ctrl+S) guarda la lista de ensayos con sus ficheros,
+  ventanas, sensores y criterio en un fichero .fugas. Al abrirla (Ctrl+O) se
+  vuelven a analizar; si un fichero de datos ha cambiado o no está, se avisa.
+• «Añadir al histórico» guarda el resumen y la curva dP/dt de los ensayos
+  seleccionados en el histórico de su criostato (campo «Criostato»). La pestaña
+  «Histórico» muestra la cota de cada campaña y compara sus dP/dt. La carpeta
+  del histórico se elige en el menú Histórico (puede ser una carpeta de la red).
+
 ENSAYOS REPETIDOS (lo más fiable)
 Seleccione en la lista (Ctrl+clic) dos o más ensayos repetidos del MISMO
 sistema y pulse «Comparar seleccionados». Si dP/dt se repite a igual tiempo
@@ -84,7 +96,7 @@ LIMITACIONES
 """
 
 CAMPOS_DEFECTO = {
-    "vol": "", "dvol": "10", "qadm": "", "area": "", "pobj": "",
+    "criostato": "", "vol": "", "dvol": "10", "qadm": "", "area": "", "pobj": "",
     "excl": f"{nf.CONFIG_DEFECTO['excluir_inicio_min']:g}",
     "ffin": f"{100 * nf.CONFIG_DEFECTO['fraccion_final']:g}",
     "tau": f"{nf.CONFIG_DEFECTO['tau_max_factor']:g}",
@@ -172,6 +184,9 @@ class App:
         self.span = None
         self.trabajando = False
         self._cargando = False
+        self.ruta_sesion: Optional[str] = None
+        self._firma_guardada: Optional[str] = None
+        self._hist: Optional[dict] = None
 
         root.title(f"Analizador de tasa de fugas DEPMEC v{nf.VERSION} — IAC")
         root.geometry("1460x900")
@@ -188,6 +203,7 @@ class App:
         estilo.configure("Seccion.TLabelframe.Label", font=("TkDefaultFont", 10, "bold"))
         estilo.configure("Pista.TLabel", foreground="#52514e")
 
+        self._menu()
         pan = ttk.PanedWindow(root, orient="horizontal")
         pan.pack(fill="both", expand=True)
         izq = PanelScroll(pan)
@@ -207,6 +223,36 @@ class App:
         self._habilitar_formulario(False)
 
     # ================================================================== UI
+    def _menu(self):
+        m = tk.Menu(self.root)
+        a = tk.Menu(m, tearoff=0)
+        a.add_command(label="Abrir sesión…", accelerator="Ctrl+O", command=self.abrir_sesion)
+        a.add_command(label="Guardar sesión", accelerator="Ctrl+S", command=self.guardar_sesion)
+        a.add_command(label="Guardar sesión como…", command=lambda: self.guardar_sesion(como=True))
+        a.add_separator()
+        a.add_command(label="Añadir ficheros…", command=self.anadir_ficheros)
+        a.add_separator()
+        a.add_command(label="Salir", command=self.salir)
+        m.add_cascade(label="Archivo", menu=a)
+        h = tk.Menu(m, tearoff=0)
+        h.add_command(label="Añadir ensayos seleccionados al histórico", command=self.anadir_historico)
+        h.add_command(label="Ver histórico", command=lambda: self.ver_historico())
+        h.add_separator()
+        h.add_command(label="Carpeta del histórico…", command=self.elegir_carpeta_historico)
+        m.add_cascade(label="Histórico", menu=h)
+        y = tk.Menu(m, tearoff=0)
+        y.add_command(label="Ayuda y método", command=self.ayuda)
+        m.add_cascade(label="Ayuda", menu=y)
+        self.root.configure(menu=m)
+        self.root.bind_all("<Control-o>", lambda e: self.abrir_sesion())
+        self.root.bind_all("<Control-s>", lambda e: self.guardar_sesion())
+
+    def _titulo(self):
+        t = f"Analizador de tasa de fugas DEPMEC v{nf.VERSION} — IAC"
+        if self.ruta_sesion:
+            t += f" — {os.path.basename(self.ruta_sesion)}"
+        self.root.title(t)
+
     def _seccion(self, padre, titulo):
         f = ttk.LabelFrame(padre, text=titulo, style="Seccion.TLabelframe", padding=(8, 6))
         f.pack(fill="x", pady=(0, 8))
@@ -259,7 +305,9 @@ class App:
         ttk.Button(bf2, text="Renombrar", command=self.renombrar).grid(row=0, column=0, sticky="ew")
         ttk.Button(bf2, text="Temperaturas…", command=self.abrir_temps).grid(row=0, column=1, sticky="ew", padx=(4, 0))
         ttk.Button(bf2, text="Comparar seleccionados", command=self.comparar_seleccionados).grid(
-            row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+            row=1, column=0, sticky="ew", pady=(4, 0))
+        ttk.Button(bf2, text="Añadir al histórico", command=self.anadir_historico).grid(
+            row=1, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
         self.lbl_info = ttk.Label(s, text="Ctrl+clic para seleccionar varios · doble clic para renombrar",
                                   style="Pista.TLabel", wraplength=320)
         self.lbl_info.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
@@ -302,16 +350,17 @@ class App:
         self.vars = {k: (tk.BooleanVar(value=v) if isinstance(v, bool) else tk.StringVar(value=v))
                      for k, v in CAMPOS_DEFECTO.items()}
         s = self._seccion(p, "4 · Criostato y criterio (opcional)")
-        self._campo(s, 0, "Volumen (L):", self.vars["vol"])
-        self._campo(s, 1, "Incert. volumen (%):", self.vars["dvol"])
-        self._campo(s, 2, "Q admisible (mbar·L/s):", self.vars["qadm"])
-        self._campo(s, 3, "Superficie interna (cm²):", self.vars["area"])
-        self._campo(s, 4, "Presión objetivo (mbar):", self.vars["pobj"])
+        self._campo(s, 0, "Criostato (histórico):", self.vars["criostato"])
+        self._campo(s, 1, "Volumen (L):", self.vars["vol"])
+        self._campo(s, 2, "Incert. volumen (%):", self.vars["dvol"])
+        self._campo(s, 3, "Q admisible (mbar·L/s):", self.vars["qadm"])
+        self._campo(s, 4, "Superficie interna (cm²):", self.vars["area"])
+        self._campo(s, 5, "Presión objetivo (mbar):", self.vars["pobj"])
         ttk.Label(s, text="Ej.: 1e-6. Sin volumen solo se dan tasas (mbar/s). Con volumen y superficie se calcula "
                           "la carga de gas por cm². Con presión objetivo, el tiempo mínimo hasta alcanzarla.",
-                  style="Pista.TLabel", wraplength=320).grid(row=5, column=0, columnspan=2, sticky="w")
+                  style="Pista.TLabel", wraplength=320).grid(row=6, column=0, columnspan=2, sticky="w")
         bc = ttk.Button(s, text="Copiar criterio y opciones a todos los ensayos", command=self.copiar_a_todos)
-        bc.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        bc.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         self._editables.append(bc)
 
         # ---- 5. Opciones
@@ -391,6 +440,43 @@ class App:
         gf.pack(fill="both", expand=True)
         self.g_comp = Grafica(gf)
         self.g_comp.mensaje("Sin ensayos para comparar")
+
+        f = ttk.Frame(self.nb)
+        self.nb.add(f, text="  Histórico  ")
+        self.tab_hist = f
+        b = ttk.Frame(f, padding=6)
+        b.pack(fill="x")
+        ttk.Label(b, text="Criostato:").pack(side="left")
+        self.v_hcrio = tk.StringVar()
+        self.cb_hcrio = ttk.Combobox(b, textvariable=self.v_hcrio, state="readonly", width=26)
+        self.cb_hcrio.pack(side="left", padx=(6, 8))
+        self.cb_hcrio.bind("<<ComboboxSelected>>", lambda e: self._mostrar_historico())
+        ttk.Button(b, text="Actualizar", command=lambda: self.ver_historico(self.v_hcrio.get() or None)).pack(side="left")
+        ttk.Button(b, text="Exportar CSV…", command=self.exportar_historico).pack(side="left", padx=(4, 0))
+        ttk.Button(b, text="Quitar del histórico", command=self.quitar_historico).pack(side="left", padx=(4, 0))
+        self.lbl_hcarpeta = ttk.Label(b, text="", style="Pista.TLabel")
+        self.lbl_hcarpeta.pack(side="left", padx=(12, 0))
+        ph = ttk.PanedWindow(f, orient="vertical")
+        ph.pack(fill="both", expand=True)
+        tf, gf = ttk.Frame(ph), ttk.Frame(ph)
+        ph.add(tf, weight=1)
+        ph.add(gf, weight=3)
+        cols = (("cierre", "Cierre", 125), ("dur", "Dur. (h)", 60), ("diag", "Diagnóstico", 215),
+                ("cota", "Fuga ≤ (mbar/s)", 105), ("lest", "L estimada", 90), ("q", "Q ≤ (mbar·L/s)", 105),
+                ("ver", "Veredicto", 115), ("ens", "Ensayo", 230), ("reg", "Registrado", 170))
+        self.th = ttk.Treeview(tf, columns=[c for c, _, _ in cols], show="headings", height=6, selectmode="extended")
+        for c, t, w in cols:
+            self.th.heading(c, text=t)
+            self.th.column(c, width=w, anchor="e" if c in ("dur", "cota", "lest", "q") else "w",
+                           stretch=c == "ens")
+        sbh = ttk.Scrollbar(tf, orient="vertical", command=self.th.yview)
+        self.th.configure(yscrollcommand=sbh.set)
+        self.th.pack(side="left", fill="both", expand=True)
+        sbh.pack(side="right", fill="y")
+        self.th.bind("<<TreeviewSelect>>", lambda e: self._dibujar_historico())
+        self._th_claves: Dict[str, tuple] = {}
+        self.g_hist = Grafica(gf)
+        self.g_hist.mensaje("Elija un criostato o añada ensayos analizados al histórico")
         for g in (self.g_datos, self.g_subida, self.g_dpdt):
             g.mensaje("Sin datos")
 
@@ -1142,8 +1228,226 @@ class App:
         t.pack(fill="both", expand=True)
 
     def salir(self):
+        if not self._confirmar_descartar("¿Guardar la sesión antes de salir?"):
+            return
         self.root.quit()
         self.root.destroy()
+
+    # ================================================================== sesiones
+    def _spec_sesion(self) -> List[sesion.EnsayoSesion]:
+        self._guardar_actual()
+        out = []
+        for iid in self.lista.get_children():
+            e = self.ensayos[iid]
+            out.append(sesion.EnsayoSesion(
+                e.nombre, e.reg.ruta, e.reg.sha256, e.sensor, e.ref, e.unidad,
+                sesion.fecha_de_indice(e.reg, e.i0), sesion.fecha_de_indice(e.reg, e.i1), bool(e.auto),
+                e.nota_ventana, e.temps.ruta if e.temps else None, e.temps.sha256 if e.temps else None,
+                dict(e.campos)))
+        return out
+
+    def _firma_sesion(self) -> str:
+        return json.dumps([x.__dict__ for x in self._spec_sesion()], sort_keys=True, default=str)
+
+    def _confirmar_descartar(self, pregunta: str) -> bool:
+        """True si se puede seguir (no hay cambios, se guardaron o se descartan)."""
+        if not self.ensayos or self._firma_sesion() == self._firma_guardada:
+            return True
+        r = messagebox.askyesnocancel("Sesión sin guardar", "Hay ensayos o cambios que no están guardados en una "
+                                                            f"sesión.\n\n{pregunta}")
+        if r is None:
+            return False
+        return self.guardar_sesion() if r else True
+
+    def guardar_sesion(self, como: bool = False) -> bool:
+        if not self.ensayos:
+            messagebox.showinfo("Guardar sesión", "No hay ensayos en la lista.")
+            return False
+        ruta = self.ruta_sesion if (self.ruta_sesion and not como) else filedialog.asksaveasfilename(
+            title="Guardar sesión", defaultextension=sesion.EXTENSION,
+            filetypes=[("Sesión del analizador", "*" + sesion.EXTENSION)],
+            initialfile=f"sesion_{datetime.now():%Y%m%d}{sesion.EXTENSION}")
+        if not ruta:
+            return False
+        try:
+            spec = self._spec_sesion()
+            sesion.guardar(ruta, spec)
+        except Exception as ex:  # noqa: BLE001
+            messagebox.showerror("No se pudo guardar la sesión", str(ex))
+            return False
+        self.ruta_sesion = ruta
+        self._firma_guardada = self._firma_sesion()
+        self._titulo()
+        self._estado(f"Sesión guardada: {ruta} ({len(spec)} ensayos)")
+        return True
+
+    def abrir_sesion(self, ruta: Optional[str] = None):
+        if self.trabajando or not self._confirmar_descartar("¿Guardar la sesión actual antes de abrir otra?"):
+            return
+        ruta = ruta or filedialog.askopenfilename(
+            title="Abrir sesión", filetypes=[("Sesión del analizador", "*" + sesion.EXTENSION), ("Todos", "*.*")])
+        if not ruta:
+            return
+        self._estado(f"Abriendo {os.path.basename(ruta)}…")
+        self.root.update_idletasks()
+        try:
+            abiertos, _, avisos = sesion.abrir(ruta)
+        except Exception as ex:  # noqa: BLE001
+            messagebox.showerror("No se pudo abrir la sesión", str(ex))
+            return
+        for iid in list(self.ensayos):
+            self.lista.delete(iid)
+        self.ensayos.clear()
+        self._vaciar_vistas()
+        for a in abiertos:
+            sp = a.spec
+            cols = a.reg.columnas_presion()
+            e = Ensayo(self._nombre_unico(sp.nombre), a.reg, unidad=sp.unidad, sensor=sp.sensor,
+                       ref=sp.ref if sp.ref in cols else NINGUNO, i0=a.i0, i1=a.i1, ventana_det=a.ventana_det,
+                       auto=sp.auto, nota_ventana=sp.nota_ventana, temps=a.temps,
+                       campos={**CAMPOS_DEFECTO, **sp.campos})
+            self.ensayos_add(e)
+        self.ruta_sesion = ruta
+        self._titulo()
+        hijos = self.lista.get_children()
+        if hijos:
+            self.lista.selection_set(hijos[0])
+            self.lista.focus(hijos[0])
+            self._al_seleccionar_ensayo()
+        self._firma_guardada = self._firma_sesion()
+        if avisos:
+            messagebox.showwarning("Avisos al abrir la sesión", "\n".join(avisos))
+        analizables = [e for e in self.ensayos.values() if e.i0 is not None and e.i1 is not None]
+        self._estado(f"Sesión {os.path.basename(ruta)}: {len(abiertos)} ensayos. Analizando…")
+        if analizables:
+            self._lanzar(analizables)
+
+    # ================================================================== histórico
+    def elegir_carpeta_historico(self):
+        actual = historico.carpeta_historico()
+        ruta = filedialog.askdirectory(title="Carpeta del histórico de criostatos (puede ser de la red)",
+                                       initialdir=actual if os.path.isdir(actual) else None, mustexist=False)
+        if not ruta:
+            return
+        try:
+            os.makedirs(ruta, exist_ok=True)
+            historico.fijar_carpeta_historico(ruta)
+        except OSError as ex:
+            messagebox.showerror("Carpeta del histórico", str(ex))
+            return
+        self.ver_historico()
+
+    def anadir_historico(self):
+        self._guardar_actual()
+        sel = [e for e in self._seleccion() if e.res is not None]
+        if not sel and self.actual is not None and self.actual.res is not None:
+            sel = [self.actual]
+        if not sel:
+            messagebox.showinfo("Añadir al histórico", "Analice primero los ensayos y selecciónelos en la lista.")
+            return
+        sin = [e for e in sel if not str(e.campos.get("criostato", "")).strip()]
+        if sin:
+            nombre = simpledialog.askstring(
+                "Criostato", f"{len(sin)} ensayo(s) no tienen criostato.\nNombre del criostato (p. ej. EMCTS):",
+                parent=self.root)
+            if not nombre or not nombre.strip():
+                return
+            for e in sin:
+                e.campos["criostato"] = nombre.strip()
+            if self.actual in sin:
+                self.vars["criostato"].set(nombre.strip())
+        carpeta = historico.carpeta_historico()
+        grupos: Dict[str, List[Ensayo]] = {}
+        for e in sel:
+            grupos.setdefault(str(e.campos["criostato"]).strip(), []).append(e)
+        lineas = []
+        try:
+            for c, es in grupos.items():
+                n, a = historico.anadir(carpeta, c, [historico.registro(e.res, c, e.nombre, str(e.campos.get("obs", "")))
+                                                     for e in es])
+                lineas.append(f"{c}: {n} nuevo(s), {a} actualizado(s)")
+        except Exception as ex:  # noqa: BLE001
+            messagebox.showerror("No se pudo guardar en el histórico", f"{ex}\n\nCarpeta: {carpeta}")
+            return
+        self._estado("Histórico actualizado · " + " · ".join(lineas))
+        self.ver_historico(next(iter(grupos)))
+
+    def ver_historico(self, criostato: Optional[str] = None):
+        carpeta = historico.carpeta_historico()
+        nombres = historico.listar_criostatos(carpeta)
+        self.cb_hcrio.configure(values=nombres)
+        self.lbl_hcarpeta.configure(text=f"Carpeta: {carpeta}")
+        if criostato is None and self.actual is not None:
+            criostato = str(self.actual.campos.get("criostato", "")).strip() or None
+        if criostato not in nombres:
+            criostato = self.v_hcrio.get() if self.v_hcrio.get() in nombres else (nombres[0] if nombres else None)
+        self.v_hcrio.set(criostato or "")
+        self.nb.select(self.tab_hist)
+        self._mostrar_historico()
+
+    def _mostrar_historico(self):
+        for i in self.th.get_children():
+            self.th.delete(i)
+        self._th_claves = {}
+        c = self.v_hcrio.get()
+        if not c:
+            self._hist = None
+            self.g_hist.mensaje("No hay históricos en la carpeta. Analice ensayos, indique el criostato y pulse "
+                                "«Añadir al histórico».")
+            return
+        try:
+            self._hist = historico.leer(historico.carpeta_historico(), c)
+        except Exception as ex:  # noqa: BLE001
+            self._hist = None
+            self.g_hist.mensaje(f"No se pudo leer el histórico: {ex}")
+            return
+        for e in self._hist["ensayos"]:
+            le = e.get("L_estimada")
+            iid = self.th.insert("", "end", values=(
+                e.get("cierre", "")[:16], f"{e.get('duracion_h') or 0:.1f}", e.get("clasificacion", ""),
+                nf.fmt(e.get("cota_L")), nf.fmt(le[0]) if le else "—", nf.fmt(e.get("Q_cota")),
+                e.get("veredicto", ""), e.get("ensayo", ""), f"{e.get('registrado', '')} {e.get('usuario', '')}"))
+            self._th_claves[iid] = historico.clave(e)
+        self._dibujar_historico()
+
+    def _dibujar_historico(self):
+        if self._hist is None:
+            return
+        sel = [self._th_claves[i] for i in self.th.selection() if i in self._th_claves]
+        gr.dibujar_historico(self.g_hist.fig, self._hist, sel)
+        self.g_hist.canvas.draw_idle()
+
+    def exportar_historico(self):
+        if not self._hist or not self._hist.get("ensayos"):
+            messagebox.showinfo("Exportar histórico", "No hay ningún histórico abierto.")
+            return
+        ruta = filedialog.asksaveasfilename(title="Exportar histórico a CSV", defaultextension=".csv",
+                                            initialfile=f"historico_{self._hist.get('criostato', '')}.csv",
+                                            filetypes=[("CSV (Excel, separador ;)", "*.csv")])
+        if ruta:
+            try:
+                historico.exportar_csv(self._hist, ruta)
+                self._estado(f"Histórico exportado: {ruta}")
+            except Exception as ex:  # noqa: BLE001
+                messagebox.showerror("No se pudo exportar", str(ex))
+
+    def quitar_historico(self):
+        sel = [self._th_claves[i] for i in self.th.selection() if i in self._th_claves]
+        c = self.v_hcrio.get()
+        if not sel or not c:
+            messagebox.showinfo("Quitar del histórico", "Seleccione en la tabla los ensayos que quiere quitar.")
+            return
+        if not messagebox.askyesno("Quitar del histórico",
+                                   f"¿Quitar {len(sel)} ensayo(s) del histórico de «{c}»?\n\nNo se puede deshacer "
+                                   "(los ficheros de datos no se tocan)."):
+            return
+        try:
+            n = historico.quitar(historico.carpeta_historico(), c, sel)
+        except Exception as ex:  # noqa: BLE001
+            messagebox.showerror("No se pudo modificar el histórico", str(ex))
+            return
+        self._estado(f"{n} ensayo(s) quitados del histórico de {c}")
+        self._mostrar_historico()
 
 
 def autotest(ruta_salida: str) -> int:
@@ -1234,9 +1538,13 @@ def main():
             pass
     root = tk.Tk()
     app = App(root)
-    rutas = [a for a in sys.argv[1:] if os.path.exists(a)]
-    if rutas:
-        root.after(200, lambda: app.anadir_ficheros(rutas))
+    rutas = [a for a in sys.argv[1:] if os.path.isfile(a)]
+    sesiones = [a for a in rutas if a.lower().endswith(sesion.EXTENSION)]
+    datos = [a for a in rutas if a not in sesiones]
+    if sesiones:
+        root.after(200, lambda: app.abrir_sesion(sesiones[0]))
+    elif datos:
+        root.after(200, lambda: app.anadir_ficheros(datos))
     root.mainloop()
 
 

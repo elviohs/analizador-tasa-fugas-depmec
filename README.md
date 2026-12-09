@@ -28,6 +28,8 @@ Descargue `DET_FUGAS_IAC_V3.exe` desde **[Releases](https://github.com/elviohs/a
 - **Calcula la carga de gas por superficie:** con el volumen y la superficie interna, q = V·(dP/dt)/A en mbar·L·s⁻¹·cm⁻² y Pa·m³·s⁻¹·m⁻² (desgasificación específica, o una cota de ella si hay fuga).
 - **Expresa el caudal en otras unidades** (Pa·m³/s, Torr·L/s, atm·cm³/s, sccm) y da su **equivalente en helio** para compararlo con un detector de fugas. No hay un único factor: es ≈ 0,93 en flujo viscoso y ≈ 2,7 en flujo molecular, según el tamaño de la fuga, así que se da el rango.
 - **Calcula el tiempo de retención:** con una presión objetivo, el tiempo mínimo hasta alcanzarla con la cota superior. Vale con el sistema cerrado y a la misma temperatura, no en frío.
+- **Guarda y abre sesiones** (`.fugas`): la lista de ensayos con sus ficheros, ventanas, sensores y criterio. Al abrirla se vuelven a analizar, y avisa si un fichero de datos ha cambiado (SHA-256) o no está.
+- **Lleva un histórico por criostato:** la cota de la fuga de cada campaña a lo largo del tiempo y sus curvas dP/dt superpuestas, para ver cómo evoluciona. La carpeta del histórico puede estar en la red.
 - **Compara ensayos repetidos:** misma dP/dt a igual tiempo desde el cierre indica fuga; dP/dt menor indica desgasificación.
 - **Genera un informe PDF en español o en inglés,** de uno o varios ensayos, con tabla resumen, gráficas, modelos y trazabilidad (SHA-256 del fichero, ventana analizada, configuración y versión). También exporta a CSV.
 - **Exporta las gráficas para publicaciones** en español o en inglés: PNG a 300 ppp, PDF, EPS y SVG.
@@ -41,6 +43,13 @@ Descargue `DET_FUGAS_IAC_V3.exe` desde **[Releases](https://github.com/elviohs/a
 5. Revise **Resultado** y **dP/dt**. Para ensayos repetidos del mismo sistema, selecciónelos con Ctrl+clic y pulse **Comparar seleccionados**.
 6. Pulse **Generar informe… (ES / EN)**.
 
+### Sesiones e histórico
+
+- **Archivo › Guardar sesión** (Ctrl+S) y **Abrir sesión** (Ctrl+O). También se abre arrastrando el `.fugas` sobre el `.exe`. Si se mueve la carpeta con la sesión y los datos, se encuentran solos.
+- **Añadir al histórico:** indique el nombre en el campo **Criostato** y pulse **Añadir al histórico** con los ensayos analizados seleccionados. Volver a añadir un ensayo lo actualiza; no lo duplica.
+- **Pestaña Histórico:** muestra la cota de cada ensayo frente a la fecha y las dP/dt de todas las campañas superpuestas. Si la dP/dt se mantiene a igual tiempo desde el cierre, es fuga; si baja de una campaña a otra, desgasificación. Al seleccionar filas en la tabla, se resaltan sus curvas. Exporta a CSV.
+- **Carpeta del histórico:** se elige en el menú **Histórico** y se recuerda para el usuario. Cada criostato es un fichero `<nombre>.historico.json`.
+
 ### Modo por lotes (sin ventana)
 
 Analiza todos los registros de una carpeta y deja en `<carpeta>\Informes_lote` un informe PDF, un CSV con un ensayo por fila y un registro de lo analizado y lo omitido.
@@ -52,7 +61,7 @@ Analiza todos los registros de una carpeta y deja en `<carpeta>\Informes_lote` u
   DET_FUGAS_IAC_V3.exe --lote "C:\ruta\carpeta" --volumen 140 --qadm 1e-6 --pobj 1e-3 --idioma en
   ```
 
-  Otras opciones: `--incert`, `--area`, `--unidad`, `--comparar`, `--recursivo`, `--sin-modelos`, `--sin-pdf`, `--salida`.
+  Otras opciones: `--incert`, `--area`, `--unidad`, `--comparar`, `--recursivo`, `--sin-modelos`, `--sin-pdf`, `--salida`. Con `--criostato NOMBRE` (y opcionalmente `--historico-dir`), los ensayos se añaden también al histórico de ese criostato.
 - **Con fichero de configuración:** copie `analizador_lote_ejemplo.ini` a la carpeta como `analizador_lote.ini` y rellene los datos del criostato. Los argumentos tienen prioridad.
 
 Los ficheros de temperaturas de la carpeta se asocian solos a los de presión con los que coinciden en el tiempo. Las ventanas de ensayo se detectan automáticamente y nadie las revisa; el informe lo advierte. Para un ensayo dudoso, revíselo en la ventana.
@@ -92,6 +101,8 @@ Los tests usan curvas sintéticas con fuga conocida. Comprueban, entre otras cos
 | `textos.py` | Textos traducibles español/inglés. |
 | `analizador_fugas_v3.py` | Interfaz gráfica (Tkinter + matplotlib). |
 | `lote.py` | Modo por lotes sin interfaz (`--lote`). |
+| `sesion.py` | Guardar y abrir sesiones (`.fugas`). |
+| `historico.py` | Histórico de ensayos por criostato. |
 | `analizar_lote.bat`, `analizador_lote_ejemplo.ini` | Lote arrastrando una carpeta y configuración de ejemplo. |
 | `comprobar_entorno.py` | Comprobación de dependencias que usa `ejecutar_v3.bat`. |
 | `logo_depmec.png`, `icono.png`, `icono.ico` | Logo del Departamento de Mecánica (informe y ventana) e icono del ejecutable. |

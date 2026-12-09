@@ -95,6 +95,8 @@ def _argumentos() -> argparse.ArgumentParser:
     ap.add_argument("--comparar", action="store_true", help="incluir la comparación de ensayos en el informe")
     ap.add_argument("--recursivo", action="store_true", help="incluir subcarpetas")
     ap.add_argument("--sin-pdf", action="store_true", help="solo CSV y registro")
+    ap.add_argument("--criostato", help="añadir los ensayos al histórico de este criostato")
+    ap.add_argument("--historico-dir", help="carpeta del histórico (por defecto, la configurada en el programa)")
     return ap
 
 
@@ -135,6 +137,8 @@ def opciones(argv: Sequence[str]) -> Dict:
         comparar=a.comparar or _si(ini.get("comparar"), False),
         recursivo=a.recursivo or _si(ini.get("recursivo"), False),
         pdf=not a.sin_pdf,
+        criostato=(a.criostato or ini.get("criostato") or "").strip(),
+        historico_dir=a.historico_dir or ini.get("carpeta_historico") or "",
     )
 
 
@@ -269,6 +273,19 @@ def ejecutar(argv: Sequence[str], log: Callable[[str], None] = print) -> Tuple[i
         codigo = 1
         reg_log("")
         reg_log("No se ha analizado ningún ensayo.")
+    if ensayos and op["criostato"]:
+        try:
+            import historico as hi
+            carpeta = op["historico_dir"] or hi.carpeta_historico()
+            nuevos, act = hi.anadir(carpeta, op["criostato"],
+                                    [hi.registro(e.res, op["criostato"], e.nombre, "modo por lotes") for e in ensayos])
+            reg_log("")
+            reg_log(f"Histórico de «{op['criostato']}»: {nuevos} ensayos nuevos, {act} actualizados "
+                    f"({hi.ruta_historico(carpeta, op['criostato'])})")
+        except Exception:  # noqa: BLE001
+            codigo = codigo or 3
+            reg_log("")
+            reg_log("No se pudo actualizar el histórico:\n" + traceback.format_exc())
     ruta_log = os.path.join(op["salida"], f"Registro_lote_{sello}.txt")
     reg_log("")
     reg_log(f"{len(ensayos)} ensayos analizados, {len(omitidos)} omitidos. Resultados:")

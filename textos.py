@@ -280,6 +280,13 @@ ETIQ = {
     "q_est": ("Caudal de fuga estimado", "Estimated leak rate"),
     "q_adm": ("Caudal admisible", "Acceptable leak rate"),
     "area": ("Superficie interna", "Internal surface area"),
+    "g_sin_hist": ("Sin ensayos en el histórico de este criostato", "No tests in this cryostat's history"),
+    "g_hist_titulo": ("Histórico de {c}: cota superior de la fuga en cada ensayo",
+                      "History of {c}: leak upper bound of each test"),
+    "g_hist_dpdt": ("dP/dt de cada ensayo desde el cierre (misma dP/dt a igual tiempo: fuga; más baja: desgasificación)",
+                    "dP/dt of each test since closure (same dP/dt at equal time: leak; lower: outgassing)"),
+    "g_cota_eje": ("Cota L (mbar/s)", "L upper bound (mbar/s)"),
+    "g_l_est": ("L estimada (±2σ)", "Estimated L (±2σ)"),
     "lote_obs": ("Informe generado en modo por lotes: {n} ensayos de {m} ficheros de la carpeta {c}. Las ventanas de "
                  "ensayo se detectaron automáticamente y nadie las ha revisado: compruebe en la gráfica de datos de cada "
                  "ensayo que el cierre y el final son correctos.",
