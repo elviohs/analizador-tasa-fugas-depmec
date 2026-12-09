@@ -397,3 +397,60 @@ def test_no_concluyente_por_volumen(tmp_path):
     assert "desgasificación" not in r.veredicto_motivo
     assert any(getattr(m, "clave", "") == "rec_volumen" for m in r.recomendaciones)
     assert "volume uncertainty" in r.veredicto_motivo.tr("en")
+
+
+# ---------------------------------------------------------------- v3.3.0 (F5, F6)
+def test_tiempo_de_retencion(tmp_path):
+    """Fuga pura de 1e-7 mbar/s: desde ~8,6e-3 mbar hasta 1e-1 mbar hacen falta ~9,1e5 s (~10,6 días)."""
+    ruta, _ = caso(tmp_path, "reten", lambda t: 1e-7 * t)
+    reg = nf.leer_registro(ruta)
+    a, b, vs = nf.ensayos_en_registro(reg)
+    r = nf.analizar(reg, a, i0=vs[0].i0, i1=vs[0].i1, sensor_ref=b, ventana_detectada=vs[0],
+                    criterio=nf.Criterio(p_objetivo_mbar=0.1), con_modelos=False)
+    assert r.p_final == pytest.approx(1e-5 + 1e-7 * r.duracion_s, rel=0.02)
+    esperado = (0.1 - r.p_final) / r.cota_L
+    assert r.retencion_s == pytest.approx(esperado)
+    assert r.retencion_s < (0.1 - r.p_final) / 1e-7          # con la cota: del lado seguro
+    assert "al menos" in nf.resumen_texto(r)
+    # presión objetivo ya superada
+    r2 = nf.analizar(reg, a, i0=vs[0].i0, i1=vs[0].i1, sensor_ref=b, ventana_detectada=vs[0],
+                     criterio=nf.Criterio(p_objetivo_mbar=1e-3), con_modelos=False)
+    assert r2.retencion_s == 0 and "ya se supera" in nf.resumen_texto(r2)
+
+
+def test_retencion_sin_cota_si_la_presion_baja(tmp_path):
+    ruta, _ = caso(tmp_path, "baja_ret", lambda t: 5e-3 * (1 - np.exp(-t / 7200)) - 2e-8 * t, ruido=0.002)
+    reg = nf.leer_registro(ruta)
+    a, b, vs = nf.ensayos_en_registro(reg)
+    r = nf.analizar(reg, a, i0=vs[0].i0, i1=vs[0].i1, sensor_ref=b, ventana_detectada=vs[0],
+                    criterio=nf.Criterio(p_objetivo_mbar=0.1), con_modelos=False)
+    assert r.retencion_s is None
+
+
+def test_unidades_de_caudal():
+    u = nf.caudal_en_unidades(1.0)
+    assert u["Pa·m³/s"] == pytest.approx(0.1)
+    assert u["Torr·L/s"] == pytest.approx(0.750, abs=1e-3)
+    assert u["atm·cm³/s"] == pytest.approx(0.987, abs=1e-3)
+    assert u["sccm"] == pytest.approx(59.2, abs=0.05)
+
+
+def test_equivalente_helio():
+    assert nf.FACTOR_HE_MOLECULAR == pytest.approx(2.69, abs=0.01)
+    assert nf.FACTOR_HE_VISCOSO == pytest.approx(0.93, abs=0.01)
+    qv, qm, rg = nf.equivalente_helio(1e-8)
+    assert qv < 1e-8 < qm and rg == "molecular"
+    assert nf.equivalente_helio(1e-3)[2] == "viscoso"
+    assert nf.equivalente_helio(1e-6)[2] == "intermedio"
+
+
+def test_csv_columnas_fijas_y_campos_con_separador(tmp_path):
+    ruta, _ = caso(tmp_path, "csv", lambda t: 1e-7 * t)
+    reg = nf.leer_registro(ruta)
+    a, b, vs = nf.ensayos_en_registro(reg)
+    r1 = nf.analizar(reg, a, i0=vs[0].i0, i1=vs[0].i1, sensor_ref=b, ventana_detectada=vs[0], con_modelos=False)
+    r2 = nf.analizar(reg, a, i0=vs[0].i0, i1=vs[0].i1, sensor_ref=b, ventana_detectada=vs[0], con_modelos=False,
+                     criterio=nf.Criterio(100, 0.1, 1e-5, 4000, 0.1))
+    k1, k2 = [k for k, _ in nf.filas_csv(r1)], [k for k, _ in nf.filas_csv(r2)]
+    assert k1 == k2
+    assert nf.campo_csv("a;b") == '"a;b"' and nf.campo_csv('x"y') == '"x""y"' and nf.campo_csv("ok") == "ok"

@@ -23,7 +23,7 @@ python -m pytest -q tests
 if errorlevel 1 goto error
 echo.
 echo === Compilando ===
-pyinstaller --noconfirm --clean --onefile --windowed --name DET_FUGAS_IAC_V3 --icon icono.ico --add-data "logo_depmec.png;." --add-data "icono.png;." analizador_fugas_v3.py
+pyinstaller --noconfirm --clean --onefile --windowed --name DET_FUGAS_IAC_V3 --icon icono.ico --hidden-import lote --add-data "logo_depmec.png;." --add-data "icono.png;." analizador_fugas_v3.py
 if errorlevel 1 goto error
 echo.
 echo Ejecutable generado: %~dp0dist\DET_FUGAS_IAC_V3.exe

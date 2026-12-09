@@ -54,7 +54,7 @@ from scipy.optimize import least_squares
 
 from textos import Msg
 
-VERSION = "3.2.1"
+VERSION = "3.3.0"
 
 # Factores de conversión a mbar
 UNIDADES = {"mbar": 1.0, "hPa": 1.0, "Pa": 0.01, "Torr": 1.333224, "bar": 1000.0}
@@ -897,6 +897,7 @@ class Criterio:
     incert_volumen: float = 0.10       # fracción
     q_admisible: Optional[float] = None  # mbar·L/s
     area_cm2: Optional[float] = None     # superficie interna expuesta al vacío
+    p_objetivo_mbar: Optional[float] = None  # presión que no se debe superar (tiempo de retención)
 
 
 @dataclass
@@ -952,6 +953,10 @@ class Resultado:
     # carga de gas por unidad de superficie al final del ensayo (si hay V y A):
     # (q, sigma, cota) en mbar·L·s^-1·cm^-2. 1 mbar·L·s^-1·cm^-2 = 1e3 Pa·m^3·s^-1·m^-2
     carga_especifica: Optional[Tuple[float, float, float]] = None
+    # presión al final del ensayo (recta de la ventana final) y tiempo [s] hasta la
+    # presión objetivo con la cota superior (0 si ya se supera; None si no aplica)
+    p_final: float = math.nan
+    retencion_s: Optional[float] = None
 
 
 def analizar(reg: Registro, sensor: str, unidad: str = "mbar",
@@ -1025,7 +1030,8 @@ def analizar(reg: Registro, sensor: str, unidad: str = "mbar",
     wf = min(wf, T - t[0])
     mf = t >= T - wf
     q = float(np.nanmedian(resolucion(p[mf], reg.digitos)))
-    s_f, s_sig, _ = regresion_lineal(t[mf], p[mf], q)
+    s_f, s_sig, b_f = regresion_lineal(t[mf], p[mf], q)
+    p_final = float(s_f * T + b_f) if np.isfinite(s_f) else math.nan
     cota = s_f + 2 * s_sig
     beta, beta_sig, n_beta, n_neg = tendencia_beta(pend, T)
 
@@ -1189,13 +1195,113 @@ def analizar(reg: Registro, sensor: str, unidad: str = "mbar",
         q = s_f * V / A
         carga = (float(q), float(math.hypot(s_sig * V / A, q * dV)), float(cota * V * (1 + dV) / A))
 
+    # tiempo de retención: con dP/dt <= cota (la desgasificación solo puede bajar si el
+    # sistema sigue cerrado y a la misma temperatura) se tarda AL MENOS esto en llegar a
+    # la presión objetivo. Válido mientras la presión objetivo esté muy por debajo de la
+    # atmosférica (caudal de la fuga constante).
+    reten = None
+    if crit.p_objetivo_mbar and np.isfinite(cota) and cota > 0 and np.isfinite(p_final):
+        reten = max(crit.p_objetivo_mbar - p_final, 0.0) / cota
+
     return Resultado(VERSION, reg.ruta, reg.sha256, sensor, sensor_ref, unidad,
                      reg.tiempo[i0], reg.tiempo[i1], motivo_fin, auto, confirmado, T, cfg,
                      t, p, p_bruta, t_todo, p_todo, escalones, n_picos,
                      pend, float(s_f), float(s_sig), (float(T - wf), float(T)), float(cota),
                      beta, beta_sig, n_beta, n_neg, clas, estacionario, expl,
                      der, mods, L_est, crit, Q_cota, Q_est, ver, ver_mot, frac_pir, temps, avisos, rec,
-                     carga)
+                     carga, p_final, reten)
+
+
+# =============================================================================
+# 7b. UNIDADES DE CAUDAL Y EQUIVALENCIA AIRE / HELIO
+# =============================================================================
+# 1 mbar·L/s en otras unidades (sccm: a 0 °C y 1013,25 mbar)
+FACTORES_CAUDAL = {
+    "mbar·L/s": 1.0,
+    "Pa·m³/s": 0.1,
+    "Torr·L/s": 1.0 / 1.333224,
+    "atm·cm³/s": 1.0 / 1.01325,
+    "sccm": 60.0 / 1.01325,
+}
+# Misma fuga, otro gas (Leybold, «Fundamentals of leak detection», §2.2):
+#   flujo molecular:        q·sqrt(M) = constante  ->  q_He/q_aire = sqrt(M_aire/M_He)
+#   flujo viscoso laminar:  q·eta     = constante  ->  q_He/q_aire = eta_aire/eta_He
+M_AIRE, M_HE = 28.96, 4.0026          # g/mol
+ETA_AIRE, ETA_HE = 18.2, 19.6         # µPa·s a 20 °C
+FACTOR_HE_MOLECULAR = math.sqrt(M_AIRE / M_HE)    # ≈ 2,69
+FACTOR_HE_VISCOSO = ETA_AIRE / ETA_HE              # ≈ 0,93
+# Régimen orientativo según el caudal (Leybold: viscoso > 1e-4, molecular < 1e-6;
+# INFICON: viscoso > 1e-5, molecular < 1e-7). Solo se afirma donde ambos coinciden.
+Q_VISCOSO, Q_MOLECULAR = 1e-4, 1e-7   # mbar·L/s
+
+
+def caudal_en_unidades(q_mbar_l_s: float) -> Dict[str, float]:
+    """Caudal (mbar·L/s) expresado en las unidades habituales de los detectores de fugas."""
+    return {u: q_mbar_l_s * f for u, f in FACTORES_CAUDAL.items()}
+
+
+def equivalente_helio(q_aire: float) -> Tuple[float, float, str]:
+    """Caudal de helio que daría la misma fuga con helio puro a 1 atm en el exterior.
+    Devuelve (q_viscoso, q_molecular, régimen) con régimen 'viscoso', 'molecular' o
+    'intermedio'. El factor real está entre los dos y depende del tamaño de la fuga."""
+    reg = "viscoso" if q_aire > Q_VISCOSO else ("molecular" if q_aire < Q_MOLECULAR else "intermedio")
+    return q_aire * FACTOR_HE_VISCOSO, q_aire * FACTOR_HE_MOLECULAR, reg
+
+
+def fmt_duracion(seg: Optional[float], lang: str = "es") -> str:
+    """Duración legible: horas, días o años."""
+    if seg is None or not np.isfinite(seg):
+        return "—"
+    dias, anios = ("días", "años") if lang == "es" else ("days", "years")
+    h = seg / 3600.0
+    if h < 48:
+        return f"{h:.1f} h"
+    d = h / 24.0
+    if d < 730:
+        return f"{d:.0f} {dias}" if d >= 10 else f"{d:.1f} {dias}"
+    return f"{d / 365.25:.1f} {anios}"
+
+
+def campo_csv(v) -> str:
+    """Campo de CSV con separador ';' (entre comillas si contiene ';', comillas o saltos de línea)."""
+    v = "" if v is None else str(v)
+    if any(c in v for c in ';"\n\r'):
+        return '"' + v.replace('"', '""') + '"'
+    return v
+
+
+def filas_csv(r: "Resultado", nombre: str = "") -> List[Tuple[str, str]]:
+    """Resultados de un ensayo como pares (columna, valor) para CSV (Excel en
+    español: separador ';' y coma decimal). Siempre las mismas columnas, vacías
+    si no aplican, para que el modo por lotes pueda poner un ensayo por fila."""
+    def n(x):
+        return "" if x is None or not np.isfinite(x) else f"{x:.6e}".replace(".", ",")
+    c = r.criterio
+    u = caudal_en_unidades(r.Q_cota) if r.Q_cota is not None else {}
+    he = equivalente_helio(r.Q_cota) if r.Q_cota is not None else (None, None, "")
+    carga = r.carga_especifica or (None, None, None)
+    return [
+        ("Ensayo", nombre), ("Fichero", r.fichero.replace(chr(92), "/").split("/")[-1]), ("SHA-256", r.sha256),
+        ("Sensor", r.sensor), ("Cierre", str(r.t_cierre).replace("T", " ")), ("Fin", str(r.t_fin).replace("T", " ")),
+        ("Motivo fin", r.motivo_fin), ("Duración (h)", n(r.duracion_s / 3600)),
+        ("Diagnóstico", r.clasificacion), ("Estacionario", "sí" if r.estacionario else "no"),
+        ("Beta", n(r.beta)), ("Beta sigma", n(r.beta_sig)),
+        ("dP/dt final (mbar/s)", n(r.s_final)), ("dP/dt final sigma", n(r.s_final_sig)),
+        ("Cota L (mbar/s)", n(r.cota_L)),
+        ("L estimada (mbar/s)", n(r.L_estimada[0]) if r.L_estimada else "no separable"),
+        ("Volumen (L)", n(c.volumen_L)), ("Incert. volumen (%)", n(100 * c.incert_volumen) if c.volumen_L else ""),
+        ("Q cota (mbar·L/s)", n(r.Q_cota)), ("Q cota (Pa·m3/s)", n(u.get("Pa·m³/s"))),
+        ("Q cota (Torr·L/s)", n(u.get("Torr·L/s"))), ("Q cota (atm·cm3/s)", n(u.get("atm·cm³/s"))),
+        ("Q cota (sccm, 0 °C)", n(u.get("sccm"))),
+        ("Q helio viscoso (mbar·L/s)", n(he[0])), ("Q helio molecular (mbar·L/s)", n(he[1])),
+        ("Régimen probable", he[2]),
+        ("Q admisible (mbar·L/s)", n(c.q_admisible)), ("Veredicto", r.veredicto),
+        ("Superficie interna (cm2)", n(c.area_cm2)), ("Carga específica final (mbar·L/s/cm2)", n(carga[0])),
+        ("Carga específica sigma", n(carga[1])), ("Carga específica cota", n(carga[2])),
+        ("Presión final (mbar)", n(r.p_final)), ("Presión objetivo (mbar)", n(c.p_objetivo_mbar)),
+        ("Tiempo hasta presión objetivo (h)", n(r.retencion_s / 3600) if r.retencion_s is not None else ""),
+        ("Avisos", " | ".join(str(a) for a in r.avisos)),
+    ]
 
 
 # =============================================================================
@@ -1285,6 +1391,23 @@ def resumen_texto(r: Resultado) -> str:
     if r.criterio.volumen_L:
         L.append(f"Volumen: {r.criterio.volumen_L:g} L ± {100 * r.criterio.incert_volumen:.0f} %")
         L.append((f"  Q ≤ {fmt(r.Q_cota, 'mbar·L/s')}" if r.Q_cota is not None else "  Q: no acotable") + (f"   Q estimado = {fmt(r.Q_estimada[0])} ± {fmt(2 * r.Q_estimada[1])}" if r.Q_estimada else ""))
+    if r.Q_cota is not None:
+        u = caudal_en_unidades(r.Q_cota)
+        L.append("  Q ≤ " + " = ".join(f"{fmt(v)} {k}" for k, v in u.items()) + "  (sccm a 0 °C)")
+        qv, qm, rg = equivalente_helio(r.Q_cota)
+        L.append(f"  Equivalente en helio (helio puro a 1 atm fuera): ≤ {fmt(qv)} (viscoso, ×{FACTOR_HE_VISCOSO:.2f}) "
+                 f"a {fmt(qm)} mbar·L/s (molecular, ×{FACTOR_HE_MOLECULAR:.2f}); régimen probable: {rg}.")
+        L.append("  El detector de helio solo ve la fuga: si mide bastante menos, la subida es sobre todo desgasificación.")
+    if r.criterio.p_objetivo_mbar:
+        if r.retencion_s is None:
+            L.append(f"Tiempo hasta {r.criterio.p_objetivo_mbar:.2g} mbar: no calculable (sin cota de la fuga).")
+        elif r.retencion_s == 0:
+            L.append(f"Tiempo hasta {r.criterio.p_objetivo_mbar:.2g} mbar: ya se supera al final del ensayo "
+                     f"({fmt(r.p_final, 'mbar')}).")
+        else:
+            L.append(f"Tiempo hasta {r.criterio.p_objetivo_mbar:.2g} mbar (desde {fmt(r.p_final, 'mbar')}, con la cota): "
+                     f"al menos {fmt_duracion(r.retencion_s)}. Supone el sistema cerrado y a la misma temperatura; "
+                     "no vale en frío (las superficies frías bombean).")
     if r.carga_especifica:
         q, sq, qc = r.carga_especifica
         L.append(f"Superficie interna: {r.criterio.area_cm2:g} cm²")

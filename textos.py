@@ -280,6 +280,31 @@ ETIQ = {
     "q_est": ("Caudal de fuga estimado", "Estimated leak rate"),
     "q_adm": ("Caudal admisible", "Acceptable leak rate"),
     "area": ("Superficie interna", "Internal surface area"),
+    "lote_obs": ("Informe generado en modo por lotes: {n} ensayos de {m} ficheros de la carpeta {c}. Las ventanas de "
+                 "ensayo se detectaron automáticamente y nadie las ha revisado: compruebe en la gráfica de datos de cada "
+                 "ensayo que el cierre y el final son correctos.",
+                 "Report generated in batch mode: {n} tests from {m} files in folder {c}. The test windows were detected "
+                 "automatically and have not been reviewed: check in each test's data plot that the closure and the end "
+                 "are correct."),
+    "q_unidades": ("Cota en otras unidades", "Upper bound in other units"),
+    "sccm_nota": ("(sccm: a 0 °C y 1013,25 mbar)", "(sccm: at 0 °C and 1013.25 mbar)"),
+    "q_helio": ("Equivalente en helio", "Helium equivalent"),
+    "q_helio_txt": ("≤ {qv} (flujo viscoso, ×{fv}) a {qm} mbar·L/s (flujo molecular, ×{fm}), con helio puro a 1 atm fuera. "
+                    "Régimen probable: {rg}. El detector de helio solo ve la fuga: si mide bastante menos, la subida es "
+                    "sobre todo desgasificación.",
+                    "≤ {qv} (viscous flow, ×{fv}) to {qm} mbar·L/s (molecular flow, ×{fm}), with pure helium at 1 atm "
+                    "outside. Likely regime: {rg}. A helium detector only sees the leak: if it reads much less, the rise "
+                    "is mostly outgassing."),
+    "viscoso": ("viscoso", "viscous"),
+    "molecular": ("molecular", "molecular"),
+    "intermedio": ("intermedio (factor entre ambos)", "intermediate (factor in between)"),
+    "retencion": ("Tiempo hasta {p} mbar", "Time to reach {p} mbar"),
+    "retencion_txt": ("al menos {d} desde {pf} (con la cota superior). Supone el sistema cerrado y a la misma "
+                      "temperatura; no vale en frío, porque las superficies frías bombean.",
+                      "at least {d} from {pf} (using the upper bound). Assumes the system stays closed at the same "
+                      "temperature; not valid when cold, since cold surfaces pump."),
+    "retencion_ya": ("ya se supera al final del ensayo ({pf}).", "already exceeded at the end of the test ({pf})."),
+    "retencion_no": ("no calculable: no hay cota de la fuga.", "cannot be computed: there is no leak upper bound."),
     "q_esp": ("Carga de gas específica al final", "Specific gas load at the end"),
     "q_esp_txt": ("V·dP/dt/A = {q} ± {s} mbar·L·s⁻¹·cm⁻² (2σ; cota {c}) = {qsi} Pa·m³·s⁻¹·m⁻². Si la subida final "
                   "es desgasificación, es la tasa de desgasificación específica; si hay fuga, una cota superior de ella.",

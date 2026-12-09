@@ -84,7 +84,7 @@ LIMITACIONES
 """
 
 CAMPOS_DEFECTO = {
-    "vol": "", "dvol": "10", "qadm": "", "area": "",
+    "vol": "", "dvol": "10", "qadm": "", "area": "", "pobj": "",
     "excl": f"{nf.CONFIG_DEFECTO['excluir_inicio_min']:g}",
     "ffin": f"{100 * nf.CONFIG_DEFECTO['fraccion_final']:g}",
     "tau": f"{nf.CONFIG_DEFECTO['tau_max_factor']:g}",
@@ -306,11 +306,12 @@ class App:
         self._campo(s, 1, "Incert. volumen (%):", self.vars["dvol"])
         self._campo(s, 2, "Q admisible (mbar·L/s):", self.vars["qadm"])
         self._campo(s, 3, "Superficie interna (cm²):", self.vars["area"])
+        self._campo(s, 4, "Presión objetivo (mbar):", self.vars["pobj"])
         ttk.Label(s, text="Ej.: 1e-6. Sin volumen solo se dan tasas (mbar/s). Con volumen y superficie se calcula "
-                          "la carga de gas por cm² (desgasificación específica).", style="Pista.TLabel",
-                  wraplength=320).grid(row=4, column=0, columnspan=2, sticky="w")
+                          "la carga de gas por cm². Con presión objetivo, el tiempo mínimo hasta alcanzarla.",
+                  style="Pista.TLabel", wraplength=320).grid(row=5, column=0, columnspan=2, sticky="w")
         bc = ttk.Button(s, text="Copiar criterio y opciones a todos los ensayos", command=self.copiar_a_todos)
-        bc.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        bc.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         self._editables.append(bc)
 
         # ---- 5. Opciones
@@ -762,6 +763,7 @@ class App:
         area = self._num(c, "area", "Superficie interna", minimo=0)
         if area and not vol:
             raise ValueError("Para la carga de gas por superficie hace falta el volumen.")
+        pobj = self._num(c, "pobj", "Presión objetivo", minimo=0)
         cfg = {
             "excluir_inicio_min": self._num(c, "excl", "Excluir inicio", True, 0),
             "fraccion_final": self._num(c, "ffin", "Ventana final", True, 1) / 100.0,
@@ -773,7 +775,8 @@ class App:
             raise ValueError("La ventana final no debe superar el 80 %.")
         ref = None if e.ref in (NINGUNO, e.sensor) else e.ref
         return dict(reg=e.reg, sensor=e.sensor, unidad=e.unidad, i0=e.i0, i1=e.i1, sensor_ref=ref,
-                    criterio=nf.Criterio(vol or None, dvol / 100.0, qadm or None, area or None), config=cfg,
+                    criterio=nf.Criterio(vol or None, dvol / 100.0, qadm or None, area or None, pobj or None),
+                    config=cfg,
                     temperaturas=e.temps, con_modelos=bool(c.get("modelos", True)),
                     ventana_detectada=e.ventana_det if e.auto else None)
 
@@ -1115,21 +1118,9 @@ class App:
         try:
             with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
                 f.write("Analizador de fugas DEPMEC;v" + r.version + "\n")
-                filas = [("Ensayo", e.nombre), ("Fichero", os.path.basename(r.fichero)), ("SHA-256", r.sha256),
-                         ("Sensor", r.sensor), ("Cierre", str(r.t_cierre)), ("Fin", str(r.t_fin)),
-                         ("Duración (h)", n(r.duracion_s / 3600)), ("Diagnóstico", r.clasificacion),
-                         ("Beta", n(r.beta)), ("Beta sigma", n(r.beta_sig)),
-                         ("dP/dt final (mbar/s)", n(r.s_final)), ("dP/dt final sigma", n(r.s_final_sig)),
-                         ("Cota L (mbar/s)", n(r.cota_L)),
-                         ("L estimada (mbar/s)", n(r.L_estimada[0]) if r.L_estimada else "no separable"),
-                         ("Q cota (mbar·L/s)", n(r.Q_cota)), ("Veredicto", r.veredicto)]
-                if r.carga_especifica:
-                    filas += [("Superficie interna (cm2)", n(r.criterio.area_cm2)),
-                              ("Carga específica final (mbar·L/s/cm2)", n(r.carga_especifica[0])),
-                              ("Carga específica sigma", n(r.carga_especifica[1])),
-                              ("Carga específica cota", n(r.carga_especifica[2]))]
+                filas = nf.filas_csv(r, e.nombre)
                 for k, v in filas:
-                    f.write(f"{k};{v}\n")
+                    f.write(f"{nf.campo_csv(k)};{nf.campo_csv(v)}\n")
                 f.write("\nt_centro (h);dP/dt (mbar/s);sigma (mbar/s)\n")
                 for t, s, sg in zip(r.pend.t, r.pend.s, r.pend.sig):
                     f.write(f"{n(t / 3600)};{n(s)};{n(sg)}\n")
@@ -1191,8 +1182,17 @@ def autotest(ruta_salida: str) -> int:
             if getattr(sys, "frozen", False):   # en el .exe deben ir el logo y el icono
                 for f in ("logo_depmec.png", "icono.png"):
                     assert os.path.exists(recurso(f)), f"falta {f} en el ejecutable"
+            # modo por lotes: la misma carpeta, sin modelos, con CSV y PDF
+            import lote
+            codigo, resumen = lote.ejecutar([d, "--volumen", "10", "--qadm", "1e-5", "--pobj", "0.1",
+                                             "--sin-modelos", "--idioma", "en"], log=lambda m: None)
+            sal = os.path.join(d, lote.CARPETA_SALIDA)
+            hechos = sorted(os.listdir(sal))
+            assert codigo == 0, resumen
+            assert any(h.startswith("Informe_lote_") for h in hechos) and \
+                any(h.startswith("Resumen_lote_") for h in hechos), hechos
         with open(ruta_salida, "w", encoding="utf-8") as f:
-            f.write(f"OK v{nf.VERSION} L={res.s_final:.3e}\n")
+            f.write(f"OK v{nf.VERSION} L={res.s_final:.3e} lote={len(hechos)} ficheros\n")
         return 0
     except Exception:  # noqa: BLE001
         with open(ruta_salida, "w", encoding="utf-8") as f:
@@ -1200,9 +1200,32 @@ def autotest(ruta_salida: str) -> int:
         return 1
 
 
+def lote_arrastrado(argv) -> bool:
+    """Una sola carpeta como argumento (arrastrada sobre el .exe): modo por lotes."""
+    return len(argv) == 2 and os.path.isdir(argv[1])
+
+
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--autotest":
         sys.exit(autotest(sys.argv[2]))
+    if len(sys.argv) > 1 and sys.argv[1] == "--lote":
+        import lote
+        sys.exit(lote.main(sys.argv[2:]))
+    if lote_arrastrado(sys.argv):
+        # carpeta arrastrada: lote con la configuración de la carpeta y aviso al terminar
+        import lote
+        r = tk.Tk()
+        r.withdraw()
+        try:
+            codigo, resumen = lote.ejecutar([sys.argv[1]])
+            (messagebox.showinfo if codigo == 0 else messagebox.showwarning)(
+                "Análisis por lotes terminado", resumen + ("" if codigo == 0 else
+                                                           "\n\nRevise el registro: hubo ficheros sin analizar o errores."))
+        except Exception as ex:  # noqa: BLE001
+            codigo = 2
+            messagebox.showerror("Análisis por lotes", f"{ex}\n\n{traceback.format_exc()[-1200:]}")
+        r.destroy()
+        sys.exit(codigo)
     if sys.platform == "win32":
         try:
             import ctypes

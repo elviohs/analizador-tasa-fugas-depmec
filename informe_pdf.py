@@ -188,8 +188,19 @@ def _seccion_ensayo(pdf, e: EnsayoInforme, lang, temporales, titulo=None):
               else et("no_acotable", L))
         if r.Q_estimada:
             _fila(pdf, et("q_est", L), f"{nf.fmt(r.Q_estimada[0], 'mbar·L/s')} ± {nf.fmt(2 * r.Q_estimada[1])} (2σ)")
+    if r.Q_cota is not None:
+        u = nf.caudal_en_unidades(r.Q_cota)
+        _fila(pdf, et("q_unidades", L), "Q ≤ " + " = ".join(f"{nf.fmt(v)} {k}" for k, v in u.items() if k != "mbar·L/s")
+              + " " + et("sccm_nota", L))
+        qv, qm, rg = nf.equivalente_helio(r.Q_cota)
+        _fila(pdf, et("q_helio", L), et("q_helio_txt", L, qv=nf.fmt(qv), qm=nf.fmt(qm), rg=et(rg, L),
+                                         fv=f"{nf.FACTOR_HE_VISCOSO:.2f}", fm=f"{nf.FACTOR_HE_MOLECULAR:.2f}"))
     if c.q_admisible:
         _fila(pdf, et("q_adm", L), nf.fmt(c.q_admisible, "mbar·L/s"))
+    if c.p_objetivo_mbar:
+        clave = ("retencion_no" if r.retencion_s is None else "retencion_ya" if r.retencion_s == 0 else "retencion_txt")
+        _fila(pdf, et("retencion", L, p=f"{c.p_objetivo_mbar:.2g}"),
+              et(clave, L, d=nf.fmt_duracion(r.retencion_s, L), pf=nf.fmt(r.p_final, "mbar")))
     if r.carga_especifica:
         q, sq, qc = r.carga_especifica
         _fila(pdf, et("area", L), f"{c.area_cm2:g} cm²")

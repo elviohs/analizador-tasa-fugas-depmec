@@ -1,5 +1,14 @@
 # Historial de cambios
 
+## v3.3.0 (diciembre 2026)
+
+- **Modo por lotes sin interfaz.** `--lote <carpeta>`, o arrastrar la carpeta sobre el `.exe` o sobre `analizar_lote.bat`. Analiza todos los ensayos de todos los registros y genera un informe PDF, un CSV con un ensayo por fila y un registro de lo analizado y lo omitido. El criterio se da por argumentos o con `analizador_lote.ini`, y los ficheros de temperaturas se asocian solos. El informe advierte de que las ventanas no se han revisado.
+- **Tiempo de retención.** Nuevo campo **Presión objetivo (mbar)**. Da el tiempo mínimo hasta alcanzarla con la cota superior de la fuga, válido con el sistema cerrado y a la misma temperatura.
+- **Otras unidades de caudal:** Pa·m³/s, Torr·L/s, atm·cm³/s y sccm.
+- **Equivalente en helio** de la cota, como rango: ×0,93 en flujo viscoso y ×2,7 en flujo molecular (Leybold, *Fundamentals of leak detection*, §2.2), con el régimen probable cuando el caudal lo permite.
+- **CSV con columnas fijas,** común a la ventana y al modo por lotes. Los textos con `;` van entre comillas.
+- El `--autotest` del ejecutable también prueba el modo por lotes.
+
 ## v3.2.1 (noviembre 2026)
 
 Correcciones tras una revisión externa del código. Cada una tiene su test de regresión.
