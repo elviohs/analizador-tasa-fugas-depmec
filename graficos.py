@@ -267,3 +267,41 @@ def dibujar_historico(fig, hist: dict, seleccion: Sequence = (), lang: str = "es
     if ax2.lines:
         ax2.legend(loc="best", fontsize=7.5, frameon=False)
     fig.subplots_adjust(left=0.11, right=0.98, top=0.94, bottom=0.09)
+
+
+def dibujar_validacion(fig, val: dict, lang: str = "es"):
+    """β medido frente a la fracción de fuga real de los ensayos con referencia, con las
+    curvas teóricas β(φ) para varios n y los umbrales actuales."""
+    import validacion as va
+    fig.clear()
+    ax = fig.add_subplot(111)
+    phi = np.linspace(0, 1, 101)
+    for n, ls in ((0.5, ":"), (1.0, "-"), (1.5, "--")):
+        ax.plot(100 * phi, [va.beta_de_fraccion(p, n) for p in phi], color=GRIS, ls=ls, lw=1.2, label=f"n = {n:g}")
+    for b, txt in ((nf.CONFIG_DEFECTO["beta_fuga"], "β fuga"), (nf.CONFIG_DEFECTO["beta_desgas"], "β desgas.")):
+        ax.axhline(b, color=TINTA2, lw=0.8, ls="-.")
+        ax.text(1, b, f" {txt} = {b:g}", va="bottom", fontsize=7.5, color=TINTA2)
+    pintados = set()
+    for f in val.get("filas", []):
+        if f["beta"] is None or f["phi_min"] is None:
+            continue
+        x = 50 * (f["phi_min"] + f["phi_max"])
+        xerr = [[x - 100 * f["phi_min"]], [100 * f["phi_max"] - x]]
+        col = COLOR_CLASE.get(f["clas"], GRIS)
+        lab = None if f["clas"] in pintados else tr(f["clas"], lang)
+        pintados.add(f["clas"])
+        ax.errorbar([x], [f["beta"]], xerr=xerr, fmt="o", ms=7, color=col, mec="white", elinewidth=1, capsize=2,
+                    label=lab, zorder=3)
+    if val.get("n_efectivo"):
+        n = val["n_efectivo"]
+        ax.plot(100 * phi, [va.beta_de_fraccion(p, n) for p in phi], color=NARANJA, lw=1.8,
+                label=f"n efectivo = {n:.2f}")
+    ax.set_xlim(0, 100)
+    ax.set_ylim(-1.6, 0.3)
+    ax.set_xlabel("Fracción de fuga real al final φ (%)" if lang == "es" else "Real leak fraction at the end φ (%)")
+    ax.set_ylabel("β medido" if lang == "es" else "Measured β")
+    ax.set_title("Validación de β con ensayos de referencia" if lang == "es" else "β validation with reference tests",
+                 loc="left", fontsize=10, color=TINTA)
+    estilo(ax)
+    ax.legend(loc="lower right", fontsize=7.5, frameon=False)
+    fig.subplots_adjust(left=0.09, right=0.98, top=0.92, bottom=0.11)

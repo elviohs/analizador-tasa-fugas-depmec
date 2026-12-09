@@ -37,7 +37,9 @@ from matplotlib.widgets import SpanSelector  # noqa: E402
 import graficos as gr  # noqa: E402
 import historico  # noqa: E402
 import nucleo_fugas as nf  # noqa: E402
+import rga as rga_mod  # noqa: E402
 import sesion  # noqa: E402
+import validacion  # noqa: E402
 from textos import IDIOMAS  # noqa: E402
 # El informe PDF (fpdf2) se importa solo al generarlo: si falta el paquete,
 # el programa abre igual y avisa al pulsar «Generar informe».
@@ -80,6 +82,24 @@ SESIONES E HISTÓRICO
   seleccionados en el histórico de su criostato (campo «Criostato»). La pestaña
   «Histórico» muestra la cota de cada campaña y compara sus dP/dt. La carpeta
   del histórico se elige en el menú Histórico (puede ser una carpeta de la red).
+
+RGA
+• «Lectura del RGA…»: introduzca los picos (2, 4, 14, 16, 17, 18, 28, 32, 40,
+  44) del analizador de gas residual. El programa compara O2/N2 (32/28) y Ar/N2
+  (40/28) con el aire (0,27 y 0,012), detecta agua, hidrógeno y helio, y avisa
+  si el RGA y la tendencia de dP/dt no cuentan lo mismo (p. ej. aire en un
+  ensayo clasificado como desgasificación: fuga enmascarada).
+
+VALIDACIÓN DE LOS UMBRALES DE β
+• Los umbrales β ≥ −0,2 y β ≤ −0,6 significan, si la desgasificación decae como
+  1/t (metales sin hornear), fuga ≥ 88 % y ≤ 54 % de la dP/dt final. Si decae
+  más despacio (polímeros, elastómeros, MLI: ~1/raíz de t) el programa llama
+  «fuga dominante» a ensayos con solo un 67 % de fuga. La cota sigue siendo
+  válida en todos los casos.
+• En la pestaña Histórico, «Referencia…» marca lo que se sabe por otra vía
+  (fuga medida con helio, estanco con helio, fuga calibrada). «Validación de β…»
+  compara con la clasificación y, con 3 o más ensayos, estima el exponente n del
+  sistema y los umbrales equivalentes.
 
 ENSAYOS REPETIDOS (lo más fiable)
 Seleccione en la lista (Ctrl+clic) dos o más ensayos repetidos del MISMO
@@ -308,6 +328,8 @@ class App:
             row=1, column=0, sticky="ew", pady=(4, 0))
         ttk.Button(bf2, text="Añadir al histórico", command=self.anadir_historico).grid(
             row=1, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
+        ttk.Button(bf2, text="Lectura del RGA…", command=self.dialogo_rga).grid(
+            row=2, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         self.lbl_info = ttk.Label(s, text="Ctrl+clic para seleccionar varios · doble clic para renombrar",
                                   style="Pista.TLabel", wraplength=320)
         self.lbl_info.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
@@ -454,6 +476,8 @@ class App:
         ttk.Button(b, text="Actualizar", command=lambda: self.ver_historico(self.v_hcrio.get() or None)).pack(side="left")
         ttk.Button(b, text="Exportar CSV…", command=self.exportar_historico).pack(side="left", padx=(4, 0))
         ttk.Button(b, text="Quitar del histórico", command=self.quitar_historico).pack(side="left", padx=(4, 0))
+        ttk.Button(b, text="Referencia…", command=self.dialogo_referencia).pack(side="left", padx=(12, 0))
+        ttk.Button(b, text="Validación de β…", command=self.ver_validacion).pack(side="left", padx=(4, 0))
         self.lbl_hcarpeta = ttk.Label(b, text="", style="Pista.TLabel")
         self.lbl_hcarpeta.pack(side="left", padx=(12, 0))
         ph = ttk.PanedWindow(f, orient="vertical")
@@ -463,7 +487,8 @@ class App:
         ph.add(gf, weight=3)
         cols = (("cierre", "Cierre", 125), ("dur", "Dur. (h)", 60), ("diag", "Diagnóstico", 215),
                 ("cota", "Fuga ≤ (mbar/s)", 105), ("lest", "L estimada", 90), ("q", "Q ≤ (mbar·L/s)", 105),
-                ("ver", "Veredicto", 115), ("ens", "Ensayo", 230), ("reg", "Registrado", 170))
+                ("ver", "Veredicto", 115), ("ref", "Referencia", 150), ("ens", "Ensayo", 230),
+                ("reg", "Registrado", 170))
         self.th = ttk.Treeview(tf, columns=[c for c, _, _ in cols], show="headings", height=6, selectmode="extended")
         for c, t, w in cols:
             self.th.heading(c, text=t)
@@ -542,6 +567,7 @@ class App:
         nuevos, errores = [], []
         campos = dict(self.actual.campos) if self.actual else dict(CAMPOS_DEFECTO)
         campos["obs"] = ""
+        campos.pop("rga", None)          # la lectura del RGA es de cada ensayo
         for ruta in rutas:
             self._estado(f"Leyendo {os.path.basename(ruta)}…")
             self.root.update_idletasks()
@@ -646,7 +672,7 @@ class App:
         e = self.actual
         if e is None or self._cargando:
             return
-        e.campos = {k: v.get() for k, v in self.vars.items()}
+        e.campos = {**e.campos, **{k: v.get() for k, v in self.vars.items()}}   # conserva «rga»
         e.unidad = self.v_unidad.get()
         e.sensor = self.v_sensor.get()
         e.ref = self.v_ref.get()
@@ -864,7 +890,7 @@ class App:
                     criterio=nf.Criterio(vol or None, dvol / 100.0, qadm or None, area or None, pobj or None),
                     config=cfg,
                     temperaturas=e.temps, con_modelos=bool(c.get("modelos", True)),
-                    ventana_detectada=e.ventana_det if e.auto else None)
+                    ventana_detectada=e.ventana_det if e.auto else None, rga=c.get("rga"))
 
     def analizar(self):
         if self.actual is None:
@@ -1109,6 +1135,80 @@ class App:
                 os.system(f'xdg-open "{ruta}" >/dev/null 2>&1 &')
         except Exception:  # noqa: BLE001
             pass
+
+    # ================================================================== RGA
+    def dialogo_rga(self):
+        """Picos del analizador de gas residual para el ensayo seleccionado."""
+        e = self.actual
+        if e is None:
+            messagebox.showinfo("Lectura del RGA", "Seleccione primero un ensayo de la lista.")
+            return
+        self._guardar_actual()
+        datos = dict(e.campos.get("rga") or {})
+        w = tk.Toplevel(self.root)
+        w.title(f"Lectura del RGA — {e.nombre}")
+        w.transient(self.root)
+        w.resizable(False, False)
+        fr = ttk.Frame(w, padding=14)
+        fr.pack(fill="both", expand=True)
+        ttk.Label(fr, text="Picos del RGA tomados durante o al final del ensayo, en las unidades del aparato "
+                           "(presión parcial o corriente iónica). Solo se usan cocientes; deje en blanco lo que no tenga.",
+                  style="Pista.TLabel", wraplength=380).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
+        vs = {}
+        for k, m in enumerate(rga_mod.MASAS):
+            fila, col = 1 + k % 5, 2 * (k // 5)
+            ttk.Label(fr, text=f"m/z {m}  ({rga_mod.ESPECIES[m]}):").grid(row=fila, column=col, sticky="w", pady=2)
+            v = tk.StringVar(value=str(datos.get(str(m), "")))
+            ttk.Entry(fr, textvariable=v, width=12).grid(row=fila, column=col + 1, sticky="w", padx=(4, 14), pady=2)
+            vs[str(m)] = v
+        ttk.Label(fr, text="Notas (aparato, presión total, momento de la medida):").grid(
+            row=6, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        v_not = tk.StringVar(value=str(datos.get("notas", "")))
+        ttk.Entry(fr, textvariable=v_not, width=58).grid(row=7, column=0, columnspan=4, sticky="ew")
+        lbl = ttk.Label(fr, text="", style="Pista.TLabel", wraplength=380, justify="left")
+        lbl.grid(row=8, column=0, columnspan=4, sticky="w", pady=(8, 0))
+
+        def recoger():
+            d = {m: v.get().strip() for m, v in vs.items() if v.get().strip()}
+            if v_not.get().strip():
+                d["notas"] = v_not.get().strip()
+            return d
+
+        def vista_previa(*_):
+            picos = rga_mod.leer_picos(recoger())
+            if not picos:
+                lbl.configure(text="")
+                return
+            firma, obs = rga_mod.diagnostico(picos)
+            lbl.configure(text=f"Firma: {firma or 'sin firma clara'}\n" + "\n".join("• " + o for o in obs))
+        for v in list(vs.values()) + [v_not]:
+            v.trace_add("write", vista_previa)
+        vista_previa()
+
+        def guardar(borrar=False):
+            d = {} if borrar else recoger()
+            malos = [m for m, x in d.items() if m != "notas" and int(m) not in rga_mod.leer_picos({m: x})]
+            if malos:
+                messagebox.showerror("Lectura del RGA", "Valores no válidos en m/z " + ", ".join(malos), parent=w)
+                return
+            if d:
+                e.campos["rga"] = d
+            else:
+                e.campos.pop("rga", None)
+            e.res = None
+            self._fila_lista(e)
+            w.destroy()
+            self._estado(("RGA borrado" if borrar else "RGA guardado") + f" en «{e.nombre}». Vuelva a analizar.")
+            self._mostrar_info_fichero(e)
+
+        bf = ttk.Frame(fr)
+        bf.grid(row=9, column=0, columnspan=4, sticky="e", pady=(12, 0))
+        ttk.Button(bf, text="Cancelar", command=w.destroy).pack(side="right")
+        ttk.Button(bf, text="Borrar lectura", command=lambda: guardar(True)).pack(side="right", padx=(0, 6))
+        ttk.Button(bf, text="Guardar", style="Accion.TButton", command=guardar).pack(side="right", padx=(0, 6))
+        w.grab_set()
+        w.wait_visibility()
+        w.focus_set()
 
     # ================================================================== gráficas para publicaciones
     def dialogo_graficas(self):
@@ -1406,9 +1506,147 @@ class App:
             iid = self.th.insert("", "end", values=(
                 e.get("cierre", "")[:16], f"{e.get('duracion_h') or 0:.1f}", e.get("clasificacion", ""),
                 nf.fmt(e.get("cota_L")), nf.fmt(le[0]) if le else "—", nf.fmt(e.get("Q_cota")),
-                e.get("veredicto", ""), e.get("ensayo", ""), f"{e.get('registrado', '')} {e.get('usuario', '')}"))
+                e.get("veredicto", ""), self._txt_referencia(e.get("referencia")), e.get("ensayo", ""),
+                f"{e.get('registrado', '')} {e.get('usuario', '')}"))
             self._th_claves[iid] = historico.clave(e)
         self._dibujar_historico()
+
+    @staticmethod
+    def _txt_referencia(ref) -> str:
+        if not ref or not ref.get("tipo"):
+            return ""
+        corto = {"fuga_helio": "Fuga (helio)", "estanco_helio": "Estanco (helio)",
+                 "fuga_calibrada": "Fuga calibrada"}.get(ref["tipo"], ref["tipo"])
+        return corto + (f" {nf.fmt(ref['q_mbar_l_s'])}" if ref.get("q_mbar_l_s") else "")
+
+    def dialogo_referencia(self):
+        """Lo que se sabe de los ensayos seleccionados por otra vía (helio, fuga calibrada)."""
+        sel = [self._th_claves[i] for i in self.th.selection() if i in self._th_claves]
+        c = self.v_hcrio.get()
+        if not sel or not c:
+            messagebox.showinfo("Referencia", "Seleccione en la tabla del histórico uno o varios ensayos.")
+            return
+        actual = next((e.get("referencia") for e in self._hist["ensayos"] if historico.clave(e) == sel[0]), None) or {}
+        w = tk.Toplevel(self.root)
+        w.title(f"Referencia de {len(sel)} ensayo(s) — {c}")
+        w.transient(self.root)
+        w.resizable(False, False)
+        fr = ttk.Frame(w, padding=14)
+        fr.pack(fill="both", expand=True)
+        ttk.Label(fr, text="¿Qué se sabe de estos ensayos por otra vía? Sirve para validar los umbrales de β con "
+                           "datos reales (Histórico › Validación de β).", style="Pista.TLabel",
+                  wraplength=420).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        v_tipo = tk.StringVar(value=actual.get("tipo", ""))
+        for k, (cod, txt) in enumerate(validacion.REFERENCIAS.items(), start=1):
+            ttk.Radiobutton(fr, text=txt, value=cod, variable=v_tipo).grid(row=k, column=0, columnspan=2, sticky="w")
+        ttk.Label(fr, text="Caudal (mbar·L/s):").grid(row=6, column=0, sticky="w", pady=(8, 0))
+        v_q = tk.StringVar(value="" if not actual.get("q_mbar_l_s") else f"{actual['q_mbar_l_s']:g}")
+        ttk.Entry(fr, textvariable=v_q, width=14).grid(row=6, column=1, sticky="w", pady=(8, 0), padx=(6, 0))
+        ttk.Label(fr, text="Con fuga confirmada con helio: el caudal que midió el detector (helio). Con fuga calibrada: "
+                           "su valor (aire o N₂). Para calcular la fracción de fuga, el ensayo debe tener volumen.",
+                  style="Pista.TLabel", wraplength=420).grid(row=7, column=0, columnspan=2, sticky="w")
+        ttk.Label(fr, text="Notas:").grid(row=8, column=0, sticky="w", pady=(8, 0))
+        v_not = tk.StringVar(value=actual.get("notas", ""))
+        ttk.Entry(fr, textvariable=v_not, width=50).grid(row=9, column=0, columnspan=2, sticky="ew")
+
+        def guardar():
+            q = None
+            if v_q.get().strip():
+                try:
+                    q = float(v_q.get().strip().replace(",", "."))
+                    if q <= 0:
+                        raise ValueError
+                except ValueError:
+                    messagebox.showerror("Referencia", "El caudal debe ser un número positivo.", parent=w)
+                    return
+            if v_tipo.get() == "fuga_calibrada" and not q:
+                messagebox.showerror("Referencia", "Indique el valor de la fuga calibrada.", parent=w)
+                return
+            try:
+                n = historico.marcar_referencia(historico.carpeta_historico(), c, sel, v_tipo.get(), q,
+                                                v_not.get().strip())
+            except Exception as ex:  # noqa: BLE001
+                messagebox.showerror("No se pudo guardar la referencia", str(ex), parent=w)
+                return
+            w.destroy()
+            self._estado(f"Referencia guardada en {n} ensayo(s) de {c}")
+            self._mostrar_historico()
+
+        bf = ttk.Frame(fr)
+        bf.grid(row=10, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(bf, text="Cancelar", command=w.destroy).pack(side="right")
+        ttk.Button(bf, text="Guardar", style="Accion.TButton", command=guardar).pack(side="right", padx=(0, 6))
+        w.grab_set()
+        w.wait_visibility()
+        w.focus_set()
+
+    def ver_validacion(self):
+        """Validación de los umbrales de β con todos los ensayos con referencia de la carpeta del histórico."""
+        val = validacion.validar_referencias(historico.todos(historico.carpeta_historico()))
+        w = tk.Toplevel(self.root)
+        w.title("Validación de los umbrales de β")
+        w.geometry("1120x780")
+        pan = ttk.PanedWindow(w, orient="vertical")
+        pan.pack(fill="both", expand=True)
+        tf, gf = ttk.Frame(pan), ttk.Frame(pan)
+        pan.add(tf, weight=2)
+        pan.add(gf, weight=3)
+        t = tk.Text(tf, wrap="none", font=("Consolas" if sys.platform == "win32" else "DejaVu Sans Mono", 9),
+                    padx=10, pady=8, relief="flat", bg="white")
+        t.insert("end", validacion.texto_validacion(val))
+        t.configure(state="disabled")
+        sb = ttk.Scrollbar(tf, command=t.yview)
+        t.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        t.pack(fill="both", expand=True)
+        g = Grafica(gf)
+        gr.dibujar_validacion(g.fig, val)
+        g.canvas.draw_idle()
+        bf = ttk.Frame(w, padding=6)
+        bf.pack(fill="x")
+        lbl = ttk.Label(bf, text="", style="Pista.TLabel")
+        lbl.pack(side="left")
+
+        def simular():
+            ruta = filedialog.asksaveasfilename(title="Guardar el informe de la simulación", defaultextension=".pdf",
+                                                initialfile="Validacion_beta_simulacion.pdf", parent=w,
+                                                filetypes=[("PDF", "*.pdf")])
+            if not ruta:
+                return
+            b_sim.configure(state="disabled")
+            cola: "queue.Queue" = queue.Queue()
+
+            def trabajo():
+                try:
+                    validacion.informe_simulacion(ruta, progreso=lambda k, n: cola.put(("p", k, n)))
+                    cola.put(("ok", ruta))
+                except Exception as ex:  # noqa: BLE001
+                    cola.put(("error", str(ex)))
+
+            def sondear():
+                try:
+                    while True:
+                        m = cola.get_nowait()
+                        if m[0] == "p":
+                            lbl.configure(text=f"Simulando… {m[1]} de {m[2]}")
+                        elif m[0] == "ok":
+                            lbl.configure(text=f"Informe guardado: {m[1]}")
+                            b_sim.configure(state="normal")
+                            self._abrir_fichero(m[1])
+                            return
+                        else:
+                            lbl.configure(text=f"Error: {m[1]}")
+                            b_sim.configure(state="normal")
+                            return
+                except queue.Empty:
+                    pass
+                if w.winfo_exists():
+                    w.after(300, sondear)
+            threading.Thread(target=trabajo, daemon=True).start()
+            sondear()
+
+        b_sim = ttk.Button(bf, text="Informe de simulación (≈ 3 min)…", command=simular)
+        b_sim.pack(side="right")
 
     def _dibujar_historico(self):
         if self._hist is None:

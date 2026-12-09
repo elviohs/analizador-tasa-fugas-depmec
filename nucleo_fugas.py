@@ -52,9 +52,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from scipy.optimize import least_squares
 
+import rga as rga_mod
 from textos import Msg
 
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 
 # Factores de conversión a mbar
 UNIDADES = {"mbar": 1.0, "hPa": 1.0, "Pa": 0.01, "Torr": 1.333224, "bar": 1000.0}
@@ -957,13 +958,19 @@ class Resultado:
     # presión objetivo con la cota superior (0 si ya se supera; None si no aplica)
     p_final: float = math.nan
     retencion_s: Optional[float] = None
+    # lectura del RGA (si se ha introducido): picos por masa, firma y observaciones
+    rga: Dict[int, float] = field(default_factory=dict)
+    rga_notas: str = ""
+    rga_firma: str = ""
+    rga_obs: List[str] = field(default_factory=list)
 
 
 def analizar(reg: Registro, sensor: str, unidad: str = "mbar",
              i0: Optional[int] = None, i1: Optional[int] = None,
              sensor_ref: Optional[str] = None, criterio: Optional[Criterio] = None,
              config: Optional[Dict] = None, temperaturas: Optional[Registro] = None,
-             con_modelos: bool = True, ventana_detectada: Optional[Ventana] = None) -> Resultado:
+             con_modelos: bool = True, ventana_detectada: Optional[Ventana] = None,
+             rga: Optional[Dict] = None) -> Resultado:
     """Análisis completo de un ensayo de subida de presión.
 
     i0/i1: índices de la ventana (None = detección automática). Si la ventana
@@ -1126,6 +1133,14 @@ def analizar(reg: Registro, sensor: str, unidad: str = "mbar",
         if not temps:
             avisos.append(Msg("temp_no_cubre"))
 
+    # --- RGA: qué gas entra. Se cruza con la tendencia de dP/dt.
+    picos = rga_mod.leer_picos(rga)
+    rga_firma, rga_obs = rga_mod.diagnostico(picos)
+    if picos:
+        cruce = rga_mod.cruce_con_diagnostico(rga_firma, clas, rga_mod.aire_evaluable(picos))
+        if cruce:
+            avisos.append(cruce)
+
     # --- criterio
     Q_cota = Q_est = None
     ver, ver_mot = "SIN CRITERIO", Msg("ver_sin")
@@ -1180,7 +1195,7 @@ def analizar(reg: Registro, sensor: str, unidad: str = "mbar",
         rec.append(Msg("rec_prolongar"))
     if not estacionario:
         rec.append(Msg("rec_estabilizar"))
-    if (clas == "FUGA DOMINANTE" and estacionario) or ver == "NO APTO":
+    if (clas == "FUGA DOMINANTE" and estacionario) or ver == "NO APTO" or rga_firma in ("aire", "helio"):
         rec.append(Msg("rec_helio"))
     if frac_pir > 0.5:
         rec.append(Msg("rec_pirani"))
@@ -1209,7 +1224,7 @@ def analizar(reg: Registro, sensor: str, unidad: str = "mbar",
                      pend, float(s_f), float(s_sig), (float(T - wf), float(T)), float(cota),
                      beta, beta_sig, n_beta, n_neg, clas, estacionario, expl,
                      der, mods, L_est, crit, Q_cota, Q_est, ver, ver_mot, frac_pir, temps, avisos, rec,
-                     carga, p_final, reten)
+                     carga, p_final, reten, picos, str((rga or {}).get("notas", "")).strip(), rga_firma, rga_obs)
 
 
 # =============================================================================
@@ -1300,6 +1315,9 @@ def filas_csv(r: "Resultado", nombre: str = "") -> List[Tuple[str, str]]:
         ("Carga específica sigma", n(carga[1])), ("Carga específica cota", n(carga[2])),
         ("Presión final (mbar)", n(r.p_final)), ("Presión objetivo (mbar)", n(c.p_objetivo_mbar)),
         ("Tiempo hasta presión objetivo (h)", n(r.retencion_s / 3600) if r.retencion_s is not None else ""),
+        *[(f"RGA m{m}", n(r.rga.get(m))) for m in rga_mod.MASAS],
+        ("RGA 32/28", n(rga_mod.cocientes(r.rga)["32/28"])), ("RGA 40/28", n(rga_mod.cocientes(r.rga)["40/28"])),
+        ("RGA firma", r.rga_firma), ("RGA notas", r.rga_notas),
         ("Avisos", " | ".join(str(a) for a in r.avisos)),
     ]
 
@@ -1415,6 +1433,15 @@ def resumen_texto(r: Resultado) -> str:
                  f"(≤ {fmt(qc)}; = {fmt(q * 1e3)} Pa·m³·s⁻¹·m⁻²)")
         L.append("  Si la subida final es desgasificación, es la tasa de desgasificación específica; "
                  "si hay fuga, una cota superior de ella.")
+    if r.rga:
+        c = rga_mod.cocientes(r.rga)
+        L.append("RGA: " + "  ".join(f"{m}: {fmt(v)}" for m, v in sorted(r.rga.items())))
+        g = lambda x: "—" if x is None else f"{x:.3g}"  # noqa: E731
+        L.append(f"  O2/N2 (32/28) = {g(c['32/28'])} · Ar/N2 (40/28) = {g(c['40/28'])}  [aire: 0,27 y 0,012] · "
+                 f"firma: {r.rga_firma or 'sin firma clara'}")
+        L += ["  " + o for o in r.rga_obs]
+        if r.rga_notas:
+            L.append(f"  Notas: {r.rga_notas}")
     L.append(f"VEREDICTO: {r.veredicto}  {('— ' + r.veredicto_motivo) if r.veredicto != 'SIN CRITERIO' else ''}")
     if r.avisos:
         L.append("")

@@ -1,5 +1,17 @@
 # Historial de cambios
 
+## v3.5.0 (diciembre 2026)
+
+- **Lectura del RGA** (botón «Lectura del RGA…», un registro por ensayo).
+  - Picos de las masas 2, 4, 14, 16, 17, 18, 28, 32, 40 y 44 en las unidades del aparato.
+  - Compara O2/N2 (32/28) y Ar/N2 (40/28) con los del aire (0,27 y 0,012, con un margen de un factor 3) y detecta agua, hidrógeno y helio.
+  - Avisa si el RGA y la tendencia de dP/dt se contradicen: aire en un ensayo de desgasificación (posible fuga enmascarada), o fuga sin aire.
+  - Aparece en el resultado, el informe, el CSV, el histórico y la sesión.
+- **Validación de los umbrales de β.**
+  - Relación exacta entre β (ajustado en la última media década) y la fracción de fuga al final φ: β = −ln(φ + (1−φ)·√10ⁿ)/ln √10. Con n = 1, los umbrales actuales equivalen a φ ≥ 88 % y ≤ 54 %.
+  - Simulación de 990 casos (`docs/Validacion_beta_simulacion.pdf`): la clasificación depende sobre todo de n, no de la duración ni del ruido. Con n = 0,5 nunca sale desgasificación, y con un 70 % de fuga ya sale «fuga dominante». La cota cubrió la fuga en el 99,7 % de los casos (3 fallos, todos de fuga pura, lo esperable con 2σ).
+  - En el histórico, **Referencia…** marca lo que se sabe por otra vía: fuga medida con helio, estanco con helio o fuga calibrada. **Validación de β…** compara con la clasificación y, con 3 o más ensayos, estima el n efectivo y los umbrales equivalentes.
+
 ## v3.4.0 (diciembre 2026)
 
 - **Sesiones.** Menú **Archivo** › Guardar sesión (Ctrl+S) y Abrir sesión (Ctrl+O), en un fichero `.fugas` (JSON).

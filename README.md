@@ -30,6 +30,8 @@ Descargue `DET_FUGAS_IAC_V3.exe` desde **[Releases](https://github.com/elviohs/a
 - **Calcula el tiempo de retención:** con una presión objetivo, el tiempo mínimo hasta alcanzarla con la cota superior. Vale con el sistema cerrado y a la misma temperatura, no en frío.
 - **Guarda y abre sesiones** (`.fugas`): la lista de ensayos con sus ficheros, ventanas, sensores y criterio. Al abrirla se vuelven a analizar, y avisa si un fichero de datos ha cambiado (SHA-256) o no está.
 - **Lleva un histórico por criostato:** la cota de la fuga de cada campaña a lo largo del tiempo y sus curvas dP/dt superpuestas, para ver cómo evoluciona. La carpeta del histórico puede estar en la red.
+- **Incorpora la lectura del RGA:** compara O2/N2 (32/28) y Ar/N2 (40/28) con los del aire, detecta agua, hidrógeno y helio, y avisa si el RGA y la tendencia de dP/dt se contradicen (por ejemplo, aire en un ensayo clasificado como desgasificación).
+- **Valida los umbrales de β:** muestra qué fracción de fuga representan, simula el clasificador y, con ensayos marcados con su referencia (helio o fuga calibrada), estima el exponente de desgasificación de cada sistema y los umbrales equivalentes.
 - **Compara ensayos repetidos:** misma dP/dt a igual tiempo desde el cierre indica fuga; dP/dt menor indica desgasificación.
 - **Genera un informe PDF en español o en inglés,** de uno o varios ensayos, con tabla resumen, gráficas, modelos y trazabilidad (SHA-256 del fichero, ventana analizada, configuración y versión). También exporta a CSV.
 - **Exporta las gráficas para publicaciones** en español o en inglés: PNG a 300 ppp, PDF, EPS y SVG.
@@ -103,6 +105,9 @@ Los tests usan curvas sintéticas con fuga conocida. Comprueban, entre otras cos
 | `lote.py` | Modo por lotes sin interfaz (`--lote`). |
 | `sesion.py` | Guardar y abrir sesiones (`.fugas`). |
 | `historico.py` | Histórico de ensayos por criostato. |
+| `rga.py` | Lectura del RGA: cocientes frente al aire, firma y cruce con β. |
+| `validacion.py` | Validación de los umbrales de β: relación con la fracción de fuga, simulación y ensayos de referencia. |
+| `docs/` | Informe de la simulación de β. |
 | `analizar_lote.bat`, `analizador_lote_ejemplo.ini` | Lote arrastrando una carpeta y configuración de ejemplo. |
 | `comprobar_entorno.py` | Comprobación de dependencias que usa `ejecutar_v3.bat`. |
 | `logo_depmec.png`, `icono.png`, `icono.ico` | Logo del Departamento de Mecánica (informe y ventana) e icono del ejecutable. |
@@ -116,7 +121,7 @@ Los tests usan curvas sintéticas con fuga conocida. Comprueban, entre otras cos
 - Si la presión baja al final del ensayo (criobombeo, readsorción, válvula que no cierra), la subida no acota la fuga: el programa da «no acotable» y NO CONCLUYENTE.
 - El cambio de hora se corrige para las fechas oficiales de la UE (último domingo de marzo y de octubre).
 - El formato del fichero de temperaturas del CryoMonitor se ha supuesto igual al de presiones y está pendiente de validar con un fichero real.
-- Los umbrales de clasificación de β (−0,2 y −0,6) son empíricos y conviene validarlos con más ensayos.
+- Los umbrales de β (−0,2 y −0,6) equivalen a una fuga ≥ 88 % y ≤ 54 % de la dP/dt final si la desgasificación decae como 1/t (metales sin hornear). Si decae más despacio (polímeros, elastómeros, MLI; ~1/√t), un ensayo con solo un 67 % de fuga ya sale como «fuga dominante». La cota no se ve afectada. Ver `docs/Validacion_beta_simulacion.pdf` y, con datos propios, **Histórico › Validación de β**.
 
 ## Referencias
 

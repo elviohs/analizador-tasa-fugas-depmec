@@ -21,6 +21,7 @@ from fpdf import FPDF
 
 import graficos as gr
 import nucleo_fugas as nf
+import rga as rga_mod
 from textos import et, tr
 
 
@@ -205,6 +206,22 @@ def _seccion_ensayo(pdf, e: EnsayoInforme, lang, temporales, titulo=None):
         q, sq, qc = r.carga_especifica
         _fila(pdf, et("area", L), f"{c.area_cm2:g} cm²")
         _fila(pdf, et("q_esp", L), et("q_esp_txt", L, q=nf.fmt(q), s=nf.fmt(2 * sq), c=nf.fmt(qc), qsi=nf.fmt(q * 1e3)))
+
+    if r.rga:
+        _h(pdf, et("rga_titulo", L))
+        tot = sum(r.rga.values()) or 1.0
+        _tabla(pdf, (16, 34, 34, 24), (et("rga_masa", L), et("rga_especie", L), et("rga_valor", L), et("rga_pct", L)),
+               [(str(m), rga_mod.ESPECIES.get(m, ""), nf.fmt(v), f"{100 * v / tot:.1f}")
+                for m, v in sorted(r.rga.items())], tam=7.6)
+        cc = rga_mod.cocientes(r.rga)
+        _fila(pdf, et("rga_firma", L), et("firma_" + r.rga_firma, L) + "  ·  "
+              + et("rga_cocientes", L, r32="—" if cc["32/28"] is None else f"{cc['32/28']:.3g}",
+                   r40="—" if cc["40/28"] is None else f"{cc['40/28']:.3g}"))
+        for o in r.rga_obs:
+            _parrafo(pdf, "• " + tr(o, L), tam=8)
+        if r.rga_notas:
+            _fila(pdf, et("rga_notas", L), r.rga_notas)
+        _parrafo(pdf, et("rga_nota_unidades", L), tam=7.3, alto=4)
 
     _h(pdf, et("identificacion", L))
     _fila(pdf, et("fichero", L), os.path.basename(r.fichero))

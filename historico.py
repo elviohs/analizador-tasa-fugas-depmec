@@ -169,6 +169,8 @@ def registro(r: nf.Resultado, criostato: str, nombre: str, observaciones: str = 
         "q_admisible": _f(c.q_admisible), "Q_cota": _f(r.Q_cota),
         "veredicto": r.veredicto,
         "observaciones": observaciones,
+        "rga": {"picos": {str(m): _f(v) for m, v in r.rga.items()}, "firma": r.rga_firma, "notas": r.rga_notas}
+        if r.rga else None,
         "pend": {"t_h": [_f(x / 3600) for x in r.pend.t], "s": [_f(x) for x in r.pend.s],
                  "sig": [_f(x) for x in r.pend.sig]},
         "programa": nf.VERSION,
@@ -185,6 +187,9 @@ def anadir(carpeta: str, criostato: str, registros: Iterable[Dict]) -> Tuple[int
     for reg in registros:
         k = clave(reg)
         if k in idx:
+            anterior = h["ensayos"][idx[k]]
+            if anterior.get("referencia") and not reg.get("referencia"):
+                reg = {**reg, "referencia": anterior["referencia"]}     # no perder la referencia marcada
             h["ensayos"][idx[k]] = reg
             act += 1
         else:
@@ -194,6 +199,33 @@ def anadir(carpeta: str, criostato: str, registros: Iterable[Dict]) -> Tuple[int
     h["ensayos"].sort(key=lambda e: e.get("cierre", ""))
     _escribir_json(ruta_historico(carpeta, criostato), h)
     return nuevos, act
+
+
+def marcar_referencia(carpeta: str, criostato: str, claves: Sequence[Tuple[str, str]],
+                      tipo: str, q_mbar_l_s: Optional[float] = None, notas: str = "") -> int:
+    """Marca la referencia (lo que se sabe por otra vía) de unos ensayos del histórico.
+    tipo: '' (quitar), 'fuga_helio', 'estanco_helio' o 'fuga_calibrada'."""
+    h = leer(carpeta, criostato)
+    k_set = set(map(tuple, claves))
+    n = 0
+    for e in h["ensayos"]:
+        if clave(e) in k_set:
+            e["referencia"] = ({"tipo": tipo, "q_mbar_l_s": _f(q_mbar_l_s), "notas": notas,
+                                "fecha": f"{datetime.now():%Y-%m-%d %H:%M:%S}"} if tipo else None)
+            n += 1
+    _escribir_json(ruta_historico(carpeta, criostato), h)
+    return n
+
+
+def todos(carpeta: str) -> List[Dict]:
+    """Todos los históricos de la carpeta (para la validación conjunta)."""
+    out = []
+    for c in listar_criostatos(carpeta):
+        try:
+            out.append(leer(carpeta, c))
+        except (OSError, ValueError):
+            continue
+    return out
 
 
 def quitar(carpeta: str, criostato: str, claves: Sequence[Tuple[str, str]]) -> int:
@@ -211,6 +243,7 @@ COLUMNAS_CSV = [
     ("dP/dt final (mbar/s)", "s_final"), ("dP/dt final sigma", "s_final_sig"), ("Cota L (mbar/s)", "cota_L"),
     ("L estimada (mbar/s)", "L_estimada"), ("Presión final (mbar)", "p_final"), ("Volumen (L)", "volumen_L"),
     ("Q cota (mbar·L/s)", "Q_cota"), ("Q admisible (mbar·L/s)", "q_admisible"), ("Veredicto", "veredicto"),
+    ("Referencia", "referencia"), ("Q referencia (mbar·L/s)", "q_referencia"), ("Firma RGA", "firma_rga"),
     ("Observaciones", "observaciones"), ("Registrado", "registrado"), ("Usuario", "usuario"),
     ("Versión del programa", "programa"), ("SHA-256", "sha256"), ("Ruta", "ruta"),
 ]
@@ -220,6 +253,12 @@ def exportar_csv(h: Dict, ruta: str) -> None:
     """Histórico a CSV para Excel en español (';' y coma decimal)."""
     def v(e, k):
         x = e.get(k)
+        if k == "referencia":
+            x = (x or {}).get("tipo") or None
+        elif k == "q_referencia":
+            x = (e.get("referencia") or {}).get("q_mbar_l_s")
+        elif k == "firma_rga":
+            x = (e.get("rga") or {}).get("firma") or None
         if k == "L_estimada":
             x = x[0] if x else None
         if isinstance(x, bool):

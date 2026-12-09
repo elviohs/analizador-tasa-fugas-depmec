@@ -164,6 +164,43 @@ MENSAJES = {
                      "de la subida.",
                      "The upper bound ({q:.2e}) exceeds the acceptable value ({qa:.2e}) and the origin of the rise could "
                      "not be diagnosed."),
+    # RGA
+    "rga_aire": ("Ar/N2 (40/28) = {r:.3f}, del orden del aire ({a:.3f}): firma de aire.",
+                 "Ar/N2 (40/28) = {r:.3f}, of the order of air ({a:.3f}): air signature."),
+    "rga_poco_ar": ("Ar/N2 (40/28) = {r:.4f}, muy por debajo del aire ({a:.3f}): la masa 28 no es aire (probablemente CO "
+                    "de la desgasificación), o el aire es una parte pequeña.",
+                    "Ar/N2 (40/28) = {r:.4f}, well below air ({a:.3f}): mass 28 is not air (probably CO from outgassing), "
+                    "or air is a small part."),
+    "rga_mucho_ar": ("Ar/N2 (40/28) = {r:.3f}, muy por encima del aire ({a:.3f}): ¿argón de otro origen (gas de prueba, "
+                     "proceso)?",
+                     "Ar/N2 (40/28) = {r:.3f}, well above air ({a:.3f}): argon from another source (test gas, process)?"),
+    "rga_aire_o2": ("O2/N2 (32/28) = {r:.2f}, del orden del aire ({a:.2f}): firma de aire (sin dato de argón).",
+                    "O2/N2 (32/28) = {r:.2f}, of the order of air ({a:.2f}): air signature (no argon data)."),
+    "rga_o2_fuera": ("O2/N2 (32/28) = {r:.2f}, lejos del aire ({a:.2f}): la masa 28 no parece aire.",
+                     "O2/N2 (32/28) = {r:.2f}, far from air ({a:.2f}): mass 28 does not look like air."),
+    "rga_agua": ("Vapor de agua (16, 17, 18) = {pct:.0f} % de lo medido: típico de la desgasificación de un sistema sin "
+                 "hornear.",
+                 "Water vapour (16, 17, 18) = {pct:.0f} % of the measured total: typical of outgassing of an unbaked "
+                 "system."),
+    "rga_h2": ("Hidrógeno (2) dominante ({pct:.0f} %): típico de metales limpios u horneados.",
+               "Hydrogen (2) dominant ({pct:.0f} %): typical of clean or baked metals."),
+    "rga_he": ("Helio (4) = {pct:.1f} % de lo medido: no es aire (el aire tiene 5 ppm). ¿Fuga del circuito de helio del "
+               "criogenerador o restos de una prueba con helio?",
+               "Helium (4) = {pct:.1f} % of the measured total: not air (air has 5 ppm). Leak from the cryocooler helium "
+               "circuit, or leftovers from a helium test?"),
+    "rga_28_solo": ("Hay masa 28 pero no 32 ni 40: no se puede saber si es N2 (aire) o CO. Añada 40 (Ar) o 14 (N).",
+                    "Mass 28 is present but not 32 or 40: it cannot be told whether it is N2 (air) or CO. Add 40 (Ar) "
+                    "or 14 (N)."),
+    "rga_x_fuga_sin_aire": ("La tendencia de dP/dt indica fuga, pero el RGA no muestra aire: o la fuga no es de aire "
+                            "(¿circuito interno de helio, agua?) o la subida no es una fuga. Compruébelo con helio.",
+                            "The dP/dt trend indicates a leak, but the RGA shows no air: either the leak is not air "
+                            "(internal helium circuit, water?) or the rise is not a leak. Check with helium."),
+    "rga_x_aire_enmascarado": ("El RGA muestra aire aunque la tendencia indica desgasificación: puede haber una fuga "
+                               "enmascarada por la desgasificación. Búsquela con helio.",
+                               "The RGA shows air although the trend indicates outgassing: there may be a leak masked "
+                               "by outgassing. Look for it with helium."),
+    "rga_x_helio": ("El RGA muestra helio: revise el circuito de helio del criogenerador.",
+                    "The RGA shows helium: check the cryocooler helium circuit."),
     # recomendaciones
     "rec_repetir": ("Repetir el ensayo tras volver a bombear y comparar dP/dt a igual tiempo desde el cierre (pestaña "
                     "Comparación): si se mantiene es fuga; si baja, desgasificación.",
@@ -293,6 +330,21 @@ ETIQ = {
                  "Report generated in batch mode: {n} tests from {m} files in folder {c}. The test windows were detected "
                  "automatically and have not been reviewed: check in each test's data plot that the closure and the end "
                  "are correct."),
+    "rga_titulo": ("Análisis de gas residual (RGA)", "Residual gas analysis (RGA)"),
+    "rga_masa": ("m/z", "m/z"),
+    "rga_especie": ("Especie", "Species"),
+    "rga_valor": ("Lectura", "Reading"),
+    "rga_pct": ("% del total", "% of total"),
+    "rga_cocientes": ("O2/N2 (32/28) = {r32}  ·  Ar/N2 (40/28) = {r40}   [aire: 0,27 y 0,012]",
+                      "O2/N2 (32/28) = {r32}  ·  Ar/N2 (40/28) = {r40}   [air: 0.27 and 0.012]"),
+    "rga_firma": ("Firma", "Signature"),
+    "firma_aire": ("aire", "air"), "firma_agua": ("agua", "water"), "firma_hidrogeno": ("hidrógeno", "hydrogen"),
+    "firma_helio": ("helio", "helium"), "firma_": ("sin firma clara", "no clear signature"),
+    "rga_notas": ("Notas del RGA", "RGA notes"),
+    "rga_nota_unidades": ("Valores en las unidades del RGA; solo se usan cocientes, comparados con los del aire con un "
+                          "margen de un factor 3 (cada gas tiene una sensibilidad distinta en el RGA).",
+                          "Values in the RGA's units; only ratios are used, compared with those of air within a factor "
+                          "of 3 (each gas has a different sensitivity in the RGA)."),
     "q_unidades": ("Cota en otras unidades", "Upper bound in other units"),
     "sccm_nota": ("(sccm: a 0 °C y 1013,25 mbar)", "(sccm: at 0 °C and 1013.25 mbar)"),
     "q_helio": ("Equivalente en helio", "Helium equivalent"),
